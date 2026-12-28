@@ -183,3 +183,5 @@ their synchronous parts run immediately), caller context, dropped sends from can
 action's synchronous `Effect.send`s before other effect output (TCA's order). It still reduces
 received actions when asked rather than as they arrive (TCA reduces them on arrival); a few tests
 call `skipReceivedActions()`/`settle()` before moving a clock or opening a gate for that reason.
+
+| (Android only) Remote Elevation | — | `ElevationRequest.kt`, `ElevationApprovalView.kt`, `SessionFeatureElevation.kt`; key/gate client in `:feature:system` (`elevation/ElevationClient.kt`) | n/a: Android-only | Behind the Remote Elevation experiment (off by default). An `elevate` permission shows the gate's command snapshot in the dock; Approve signs it with the Keystore key after a biometric prompt, and the reducer delivers the signature to the PC gate before answering. Plain Allow paths (dock buttons, auto-accept) refuse elevation actions. A 5/15-minute lease per chat is signed the same way and revocable in-panel. No iOS counterpart. |

@@ -46,6 +46,11 @@ enum class ExperimentalFeature(
         // Approves what an agent asks to do without showing it.
         joinsAll = false,
     ),
+    remoteElevation(
+        "remote-elevation", R.string.core_experiment_remote_elevation_title, ExperimentalGroup.composer, "key",
+        // Hands administrator approval to whoever holds this phone.
+        joinsAll = false,
+    ),
 
     // Calls
     backgroundCallIntent(

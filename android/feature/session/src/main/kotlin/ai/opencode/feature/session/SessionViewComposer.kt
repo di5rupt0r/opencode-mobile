@@ -39,6 +39,7 @@ import ai.opencode.feature.composer.QueuedMessagesSheet
 import ai.opencode.feature.composer.R as ComposerR
 import ai.opencode.feature.composer.RequestBar
 import ai.opencode.feature.composer.RequestDockContext
+import ai.opencode.feature.composer.RequestDockFeature
 import ai.opencode.feature.composer.RequestDockView
 import ai.opencode.feature.composer.RequestPanelFit
 import ai.opencode.feature.composer.RequestPanelGesture
@@ -61,6 +62,7 @@ import ai.opencode.feature.voice.VoiceStoreOf
 import ai.opencode.feature.voice.hiddenUnderFloatingCall
 import ai.opencode.feature.voice.holdsClientToolCard
 import ai.opencode.server.model.OpenCodeGoal
+import ai.opencode.server.model.OpenCodePermissionReply
 import ai.opencode.server.model.OpenCodeImageAttachment
 import ai.opencode.server.model.OpenCodeProject
 import ai.opencode.server.model.OpenCodeQueuedInput
@@ -1859,13 +1861,55 @@ private fun SessionComposerEnv.RequestPanelContent(isShown: Boolean, cap: Float?
                 }
             },
     ) {
-        RequestDockView(
-            dock = dock,
-            context = context,
-            isKeyboardUp = messageFieldFocused,
-            send = { store.send(Action.RequestDock(it)) },
-            gesture = view.requestPanelGesture,
-        )
+        val remoteElevationOn by store.observe { it.remoteElevationExperiment.value }
+        val elevationKeyReady by store.observe { it.elevationKeyReady }
+        val elevationPublicKeyPem by store.observe { it.elevationPublicKeyPem }
+        val elevationLeaseSessionID by store.observe { it.elevationLeaseSessionID }
+        val elevationLeaseExpiresAt by store.observe { it.elevationLeaseExpiresAtEpochSec }
+        val elevationError by store.observe { it.elevationError }
+        val dockedPermission = dock.permissionRequests.firstOrNull { it.id == dock.dockRequestID }
+        val elevation = if (remoteElevationOn && dock.isAnswering) {
+            dockedPermission?.let(ElevationRequest::parse)
+        } else {
+            null
+        }
+        if (elevation != null && dockedPermission != null) {
+            ElevationPanel(
+                permission = dockedPermission,
+                elevation = elevation,
+                keyReady = elevationKeyReady,
+                publicKeyPem = elevationPublicKeyPem,
+                leaseSessionID = elevationLeaseSessionID,
+                leaseExpiresAtEpochSec = elevationLeaseExpiresAt,
+                responding = dockedPermission.id in dock.respondingRequestIDs,
+                error = elevationError,
+                onCreateKey = { store.send(Action.ElevationKeyCreateTapped) },
+                onSigned = { signature, leaseMinutes ->
+                    store.send(Action.ElevationSigned(dockedPermission.id, signature, leaseMinutes))
+                },
+                onRevokeSigned = { signature ->
+                    store.send(Action.ElevationRevokeSigned(signature, elevation.gateURL))
+                },
+                onDeny = {
+                    store.send(
+                        Action.RequestDock(
+                            RequestDockFeature.Action.PermissionReplyTapped(
+                                dockedPermission.id,
+                                OpenCodePermissionReply.Reject,
+                            ),
+                        ),
+                    )
+                },
+            )
+        } else {
+            RequestDockView(
+                dock = dock,
+                context = context,
+                isKeyboardUp = messageFieldFocused,
+                send = { store.send(Action.RequestDock(it)) },
+                gesture = view.requestPanelGesture,
+            )
+        }
     }
 }
 

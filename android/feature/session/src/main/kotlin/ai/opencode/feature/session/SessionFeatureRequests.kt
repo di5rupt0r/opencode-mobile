@@ -116,10 +116,12 @@ private fun SessionFeature.pendingRequestsLoaded(fetched: OpenCodePendingRequest
     var requests = fetched
     var accepting: Effect<Action> = Effect.none()
     if (fetched.permissions.isNotEmpty() && experimentalFeatures(ExperimentalFeature.autoAcceptPermissions)) {
-        requests = fetched.copy(permissions = emptyList())
+        // Elevation requests are never auto-accepted: their approval is a signature, not a tap.
+        val autoAcceptable = fetched.permissions.filter { it.action != ElevationRequest.ACTION }
+        requests = fetched.copy(permissions = fetched.permissions - autoAcceptable.toSet())
         val server = state.server
         accepting = Effect.run {
-            for (permission in fetched.permissions) {
+            for (permission in autoAcceptable) {
                 try {
                     openCodeClient.replyPermission(server, permission.sessionID, permission.id, OpenCodePermissionReply.Once, null)
                 } catch (error: OpenCodeClientError) {
@@ -205,8 +207,18 @@ private fun SessionFeature.reduceRequestDock(action: RequestDockFeature.Action, 
         }
     }
 
-    is RequestDockFeature.Action.PermissionReplyTapped ->
-        dock(state, RequestReplies.replyPermission(state.requestDock, action.id, action.reply, action.message, state.server))
+    is RequestDockFeature.Action.PermissionReplyTapped -> {
+        // An elevation executes only on the gate's signature check; a plain
+        // allow from this dock must not even answer it. Deny (×, the bar) still can.
+        val elevation = state.requestDock.permissionRequests.any {
+            it.id == action.id && it.action == ElevationRequest.ACTION
+        }
+        if (elevation && action.reply != OpenCodePermissionReply.Reject) {
+            Reduced(state)
+        } else {
+            dock(state, RequestReplies.replyPermission(state.requestDock, action.id, action.reply, action.message, state.server))
+        }
+    }
 
     is RequestDockFeature.Action.FormSubmitTapped ->
         dock(state, RequestReplies.submitForm(state.requestDock, action.id, state.server, state.effectiveDirectory))
