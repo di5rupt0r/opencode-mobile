@@ -88,6 +88,10 @@ class DictationClient(
 ) {
     companion object Key : DependencyKey<DictationClient> {
         override val liveValue: DictationClient by lazy {
+            // The recognizer's PCM pipe and model download need API 33.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                return@lazy DictationClient()
+            }
             val context = dependency(AppContext)
             val audio = dependency(DictationAudio)
             val permission = dependency(DictationPermissionClient)
@@ -249,6 +253,7 @@ class DictationEngine(
     val loadModel: suspend (install: Boolean) -> DictationModel,
 ) {
     companion object {
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
         fun live(context: Context, audio: DictationAudio, permission: DictationPermissionClient): DictationEngine {
             val speech = SpeechSetup(context.applicationContext)
             return DictationEngine(
@@ -465,6 +470,7 @@ class BufferConverter(private val source: DictationAudioFormat, target: Dictatio
  * The recognizer's language, install and kind (on-device or not), resolved once.
  * Every recognizer call runs on the main thread, as `SpeechRecognizer` requires.
  */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private class SpeechSetup(private val context: Context) {
     private val mutex = Mutex()
 

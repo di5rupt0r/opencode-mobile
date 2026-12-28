@@ -1,9 +1,12 @@
 package ai.opencode.core.ui
 
 import android.content.Context
+import android.os.Build
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -20,6 +23,35 @@ import androidx.compose.ui.platform.LocalContext
 object DynamicSystemTheme {
     /** The wallpaper's Material colour scheme. */
     fun colorScheme(context: Context, isDark: Boolean): ColorScheme {
+        // Dynamic colour needs API 31; older systems keep the fixed System palette.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            val fixed = ThemePalette.system.variant(isDark)
+            val wallpaperPrimary = runCatching {
+                context.getSystemService(android.app.WallpaperManager::class.java)
+                    ?.getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM)?.primaryColor
+                    ?.let { Color(it.red(), it.green(), it.blue(), it.alpha()) }
+            }.getOrNull()
+            return (if (isDark) darkColorScheme() else lightColorScheme()).copy(
+                primary = wallpaperPrimary ?: fixed.accent.color,
+                onPrimary = fixed.canvas.color,
+                secondary = fixed.textWeak.color,
+                onSecondary = fixed.canvas.color,
+                tertiary = fixed.link.color,
+                onTertiary = fixed.canvas.color,
+                background = fixed.canvas.color,
+                onBackground = fixed.text.color,
+                surface = fixed.canvas.color,
+                onSurface = fixed.text.color,
+                surfaceVariant = fixed.canvasWeak.color,
+                onSurfaceVariant = fixed.textWeak.color,
+                surfaceContainerLow = fixed.codeBand.color,
+                surfaceContainer = fixed.canvasWeak.color,
+                surfaceContainerHigh = fixed.userBubble.color,
+                surfaceContainerHighest = fixed.surfaceStrong.color,
+                outline = fixed.borderStrong.color,
+                outlineVariant = fixed.border.color,
+            )
+        }
         if (isDark) {
             return dynamicDarkColorScheme(context)
         }

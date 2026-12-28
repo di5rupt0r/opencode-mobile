@@ -15,18 +15,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -166,8 +171,14 @@ internal class ConnectionScopeRenderer {
     var highContrast = false
 
     private val raster = ConnectionTraceRaster()
-    private val shader = RuntimeShader(ConnectionScopeShaders.CONNECTION_SCOPE_FRAGMENT)
-    private val brush = ShaderBrush(shader)
+    private val shader: RuntimeShader? =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            RuntimeShader(ConnectionScopeShaders.CONNECTION_SCOPE_FRAGMENT)
+        } else {
+            null
+        }
+    private val brush: ShaderBrush? =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) shader?.let { ShaderBrush(it) } else null
     private var grid: DotScopeGrid? = null
     /** Two fields, alternated per frame, so the render thread never reads one being written. */
     private var fields: List<Pair<Bitmap, BitmapShader>> = emptyList()
@@ -194,7 +205,9 @@ internal class ConnectionScopeRenderer {
             fields = List(2) {
                 val bitmap = Bitmap.createBitmap(next.columns, next.rows, Bitmap.Config.ARGB_8888)
                 bitmap to BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
-                    filterMode = BitmapShader.FILTER_MODE_NEAREST
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                        filterMode = BitmapShader.FILTER_MODE_NEAREST
+                    }
                 }
             }
             frameIndex = 0
@@ -226,6 +239,13 @@ internal class ConnectionScopeRenderer {
 
         raster.render(monitor.health, grid, now, elapsed, isStill, highContrast, pixels)
         bitmap.setPixels(pixels, 0, grid.columns, 0, 0, grid.columns, grid.rows)
+        val shader = shader
+        val brush = brush
+        if (shader == null || brush == null) {
+            drawFallbackDots(scope, grid, palette, trace!!)
+            return
+        }
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
         shader.setInputShader("field", fieldShader)
 
         val (main, mainCore) = trace!!
@@ -238,6 +258,57 @@ internal class ConnectionScopeRenderer {
         shader.setFloatUniform("alertTint", palette.alert.r, palette.alert.g, palette.alert.b, palette.alert.a)
         shader.setFloatUniform("alertCore", palette.alertCore.r, palette.alertCore.g, palette.alertCore.b, palette.alertCore.a)
         scope.drawRect(brush)
+    }
+
+    // The shader's per-dot math on the canvas, for API levels without RuntimeShader.
+    private fun drawFallbackDots(scope: DrawScope, grid: DotScopeGrid, palette: ScopePalette, trace: Pair<ScopeColor, ScopeColor>) {
+        val (main, mainCore) = trace
+        val dark = isDark
+        val top = if (dark) 0.96f else 1f
+        val stateY = if (highContrast) 1.3f else 1f
+        val rr = minOf(cornerRadius, minOf(grid.width, grid.height) * 0.5f)
+        for (row in 0 until grid.rows) {
+            for (col in 0 until grid.columns) {
+                val px = pixels[row * grid.columns + col]
+                val ia = ((px ushr 16) and 0xFF) / 255f * FIELD_SCALE
+                val im = ((px ushr 8) and 0xFF) / 255f * FIELD_SCALE
+                val fresh = (px and 0xFF) / 255f
+                val tot = ia + im
+                val p = 1f - (1f - min(ia, 1f)) * (1f - min(im, 1f))
+                if (p <= 1e-5f) continue
+                val cx = grid.originX + (col + 0.5f) * grid.pitch
+                val cy = grid.originY + (row + 0.5f) * grid.pitch
+                val ptX = cx / grid.scale
+                val ptY = cy / grid.scale
+                val qx = abs(ptX - grid.width * 0.5f) - (grid.width * 0.5f - rr)
+                val qy = abs(ptY - grid.height * 0.5f) - (grid.height * 0.5f - rr)
+                val cap = rr - hypot(max(qx, 0f), max(qy, 0f)) - min(max(qx, qy), 0f)
+                val mask = smoothstep(2f, 6.5f, cap)
+                if (mask <= 0f) continue
+                val winT = (min(ptX - windowInset, grid.width - ptX - windowInset) / windowFade).coerceIn(0f, 1f)
+                val win = winT * winT * (3f - 2f * winT)
+                if (win <= 0f) continue
+                val yn = abs(ptY - grid.height * 0.5f) / (grid.height * 0.5f)
+                val a0 = (if (dark) 0.06f else 0.075f) * (1f - 0.7f * smoothstep(0.35f, 0.95f, yn)) * stateY
+                val exponent = (if (dark) 0.9f else 0.75f) * (1.4f - 0.4f * fresh)
+                val alpha = ((a0 + (top - a0) * p.coerceAtLeast(1e-5f).pow(exponent)) * mask * win).coerceIn(0f, 1f)
+                if (alpha <= 0.004f) continue
+                val shrink = 1f + ((0.82f + 0.18f * fresh) - 1f) * smoothstep(0.03f, 0.2f, p)
+                val rad = (0.25f + 0.17f * p.coerceAtLeast(1e-5f).pow(0.6f)) * shrink * grid.pitch
+                val core = (p * p * 1.1f).coerceIn(0f, 0.9f) * (0.3f + 0.7f * fresh)
+                val own = if (tot > 0.02f) ia / tot else 0f
+                fun mix(a: Float, b: Float): Float = a + (b - a) * core
+                val r = mix(main.r, mainCore.r).let { m -> m + (mix(palette.alert.r, palette.alertCore.r) - m) * own }
+                val g = mix(main.g, mainCore.g).let { m -> m + (mix(palette.alert.g, palette.alertCore.g) - m) * own }
+                val b = mix(main.b, mainCore.b).let { m -> m + (mix(palette.alert.b, palette.alertCore.b) - m) * own }
+                scope.drawCircle(color = Color(r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f), alpha), radius = rad, center = Offset(cx, cy))
+            }
+        }
+    }
+
+    private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
     }
 }
 

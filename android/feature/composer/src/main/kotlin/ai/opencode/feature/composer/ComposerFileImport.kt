@@ -173,7 +173,18 @@ object ComposerUriStaging {
             throw error
         }
         val declared = resolver.getType(source)?.takeIf { it != "application/octet-stream" }
-        val head = runCatching { destination.inputStream().use { it.readNBytes(4096) } }.getOrDefault(ByteArray(0))
+        val head = runCatching {
+            destination.inputStream().use { stream ->
+                val buffer = ByteArray(4096)
+                var offset = 0
+                while (offset < buffer.size) {
+                    val read = stream.read(buffer, offset, buffer.size - offset)
+                    if (read <= 0) break
+                    offset += read
+                }
+                buffer.copyOf(offset)
+            }
+        }.getOrDefault(ByteArray(0))
         return ComposerStagedFile(
             id = id,
             name = fileName,

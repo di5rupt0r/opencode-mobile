@@ -22,7 +22,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -147,8 +149,12 @@ fun LivingOrbView(config: LivingOrbConfig, modifier: Modifier = Modifier, isHidd
             .clearAndSetSemantics {},
     ) {
         @Suppress("UNUSED_EXPRESSION") frame
-        val brush = renderer.brush ?: return@Canvas
-        drawRect(brush)
+        val brush = renderer.brush
+        if (brush != null) {
+            drawRect(brush)
+        } else {
+            with(renderer) { drawFallback() }
+        }
     }
 }
 
@@ -159,7 +165,12 @@ fun LivingOrbView(config: LivingOrbConfig, modifier: Modifier = Modifier, isHidd
  * Android: the cell kernel runs on the CPU and its cells reach the shader as a half-float bitmap.
  */
 class WispOrbRenderer private constructor() {
-    private val shader = RuntimeShader(WispOrbShaders.wispOrbFragment)
+    private val shader: RuntimeShader? =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            RuntimeShader(WispOrbShaders.wispOrbFragment)
+        } else {
+            null
+        }
     private val sim = WispOrbSim()
     private var columns = 0
     /** Each cell's fast and slow phosphor for both voices, kept between frames. */
@@ -184,12 +195,19 @@ class WispOrbRenderer private constructor() {
     var brush: ShaderBrush? = null
         private set
 
+    private var fallbackPlacement: WispOrbPlacement? = null
+    private var fallbackPitchPt = 0f
+    private var fallbackRadiusPt = 0f
+    private var fallbackMixX = 0f
+    private var fallbackMixY = 0f
+
     fun resetClock() {
         last = null
     }
 
     /** New buffers, every LED dark, only when the lattice changes. */
     private fun prepare(next: Int) {
+        val shader = shader ?: return
         if (next == columns && bitmap != null) return
         val count = max(1, next * next)
         phosphor = FloatArray(count * 4)
@@ -197,14 +215,21 @@ class WispOrbRenderer private constructor() {
         val texture = createBitmap(max(1, 2 * next), max(1, next), Bitmap.Config.RGBA_F16, hasAlpha = true, colorSpace = ColorSpace.get(ColorSpace.Named.EXTENDED_SRGB))
         bitmap = texture
         pixels = ByteBuffer.allocateDirect(max(1, 2 * next) * max(1, next) * 8).order(ByteOrder.nativeOrder())
-        val input = BitmapShader(texture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = BitmapShader.FILTER_MODE_NEAREST }
-        shader.setInputBuffer("cells", input)
+        val input = BitmapShader(texture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                filterMode = BitmapShader.FILTER_MODE_NEAREST
+            }
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            shader.setInputBuffer("cells", input)
+        }
         columns = next
         brush = null
     }
 
     /** Steps (or stills) the orb for the frame at [nowSeconds] and uploads it. */
     fun render(nowSeconds: Double, pixelWidth: Int, pixelHeight: Int, scale: Float): Boolean {
+        val shader = shader ?: return false
         if (pixelWidth < 1 || pixelHeight < 1 || scale <= 0f) return false
         val tuning = tuning.clamped()
         prepare(tuning.columns)
@@ -218,7 +243,15 @@ class WispOrbRenderer private constructor() {
         }
         sim.setMuted(config.isMuted)
         sim.step(dt.toFloat(), user, agent, config.wispState(user), isStill, tuning)
-        val uniforms = sim.frame(tuning, placement(pixelWidth, pixelHeight, scale, tuning))
+        val placement = placement(pixelWidth, pixelHeight, scale, tuning)
+        val uniforms = sim.frame(tuning, placement)
+        fallbackPlacement = placement
+        val gridSlot = WispOrbUniforms.grid * 4
+        fallbackPitchPt = uniforms.data[gridSlot + 1]
+        fallbackRadiusPt = uniforms.data[gridSlot + 2]
+        val mixSlot = WispOrbUniforms.mixB * 4
+        fallbackMixX = uniforms.data[mixSlot]
+        fallbackMixY = uniforms.data[mixSlot + 1]
         config.bloom?.let { bloom ->
             val clip = uniforms[WispOrbUniforms.clipShape]
             if (bloom.visible != null) {
@@ -241,12 +274,51 @@ class WispOrbRenderer private constructor() {
         }
         WispOrbCells.evaluate(uniforms.data, phosphor, traces, cells)
         upload()
-        for ((name, slot) in WispOrbShaders.rasterSlots) {
-            val o = slot * 4
-            shader.setFloatUniform(name, uniforms.data[o], uniforms.data[o + 1], uniforms.data[o + 2], uniforms.data[o + 3])
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            for ((name, slot) in WispOrbShaders.rasterSlots) {
+                val o = slot * 4
+                shader.setFloatUniform(name, uniforms.data[o], uniforms.data[o + 1], uniforms.data[o + 2], uniforms.data[o + 3])
+            }
+            if (brush == null) brush = ShaderBrush(shader)
         }
-        if (brush == null) brush = ShaderBrush(shader)
         return true
+    }
+
+    // The orb's plate and lit LEDs on the canvas, for API levels without RuntimeShader.
+    fun DrawScope.drawFallback() {
+        val placement = fallbackPlacement ?: return
+        val cols = columns
+        if (cols <= 0 || fallbackPitchPt <= 0f || fallbackRadiusPt <= 0f) return
+        val ppp = placement.pixelsPerPoint
+        val center = Offset(placement.centerX, placement.centerY)
+        fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
+        val plateR = mix(mix(15f / 255f, 44f / 255f, fallbackMixX * 0.65f), 26f / 255f, fallbackMixY)
+        val plateG = mix(mix(16f / 255f, 16f / 255f, fallbackMixX * 0.65f), 14f / 255f, fallbackMixY)
+        val plateB = mix(mix(20f / 255f, 18f / 255f, fallbackMixX * 0.65f), 16f / 255f, fallbackMixY)
+        drawCircle(color = Color(plateR, plateG, plateB, 0.94f), radius = fallbackRadiusPt * ppp, center = center)
+        val off = (cols - 1) * 0.5f
+        for (gy in 0 until cols) {
+            for (gx in 0 until cols) {
+                val c = (gy * cols + gx) * WispOrbCells.floatsPerCell
+                if (c + 6 >= cells.size) return
+                val dotR = cells[c]
+                val dotA = cells[c + 2]
+                val haloA = cells[c + 3]
+                if (dotA <= 0f && haloA <= 0f) continue
+                val dotCenter = Offset(center.x + (gx - off) * fallbackPitchPt * ppp, center.y + (gy - off) * fallbackPitchPt * ppp)
+                val color = Color(
+                    cells[c + 4].coerceIn(0f, 1f),
+                    cells[c + 5].coerceIn(0f, 1f),
+                    cells[c + 6].coerceIn(0f, 1f),
+                )
+                if (haloA > 0f) {
+                    drawCircle(color = color.copy(alpha = (haloA * 0.6f).coerceIn(0f, 1f)), radius = 2f * dotR * ppp, center = dotCenter)
+                }
+                if (dotA > 0f) {
+                    drawCircle(color = color.copy(alpha = dotA.coerceIn(0f, 1f)), radius = dotR * ppp, center = dotCenter)
+                }
+            }
+        }
     }
 
     /**

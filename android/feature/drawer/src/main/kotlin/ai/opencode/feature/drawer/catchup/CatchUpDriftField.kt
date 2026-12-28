@@ -19,16 +19,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
 
 /**
  * The calm dot-matrix Drift field behind the Catch Up stack that blooms as the last card goes, an
@@ -69,7 +76,7 @@ fun CatchUpDriftFieldView(isFinished: Boolean, modifier: Modifier = Modifier) {
 
     Canvas(modifier.clearAndSetSemantics {}) {
         val scale = density.density
-        val shader = renderer.update(
+        val (shader, frame) = renderer.update(
             widthPx = size.width,
             heightPx = size.height,
             scale = scale,
@@ -80,8 +87,12 @@ fun CatchUpDriftFieldView(isFinished: Boolean, modifier: Modifier = Modifier) {
             isDark = isDark,
             safeTopPx = safeTop.toFloat(),
             safeBottomPx = safeBottom.toFloat(),
-        ) ?: return@Canvas
-        drawRect(ShaderBrush(shader))
+        )
+        if (shader != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            drawRect(ShaderBrush(shader))
+        } else if (frame != null) {
+            drawDriftFallback(renderer, frame)
+        }
     }
 }
 
@@ -104,10 +115,28 @@ internal fun rememberTouchExplorationEnabled(): Boolean {
 }
 /** Owns the shader and its uniforms. */
 internal class CatchUpDriftRenderer {
-    private val shader = RuntimeShader(SHADER)
+    private val shader: RuntimeShader? =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) RuntimeShader(SHADER) else null
     private val startTime = clock()
 
-    fun update(
+    class DriftFrame(
+        val pitchPx: Float,
+        val columns: Int,
+        val rows: Int,
+        val originXPx: Float,
+        val originYPx: Float,
+        val scale: Float,
+        val centreXPt: Float,
+        val centreYPt: Float,
+        val time: Float,
+        val level: Float,
+        val swell: Float,
+        val finishTime: Float,
+        val palette: FloatArray,
+        val isDark: Boolean,
+    )
+
+    fun frame(
         widthPx: Float,
         heightPx: Float,
         scale: Float,
@@ -118,7 +147,7 @@ internal class CatchUpDriftRenderer {
         isDark: Boolean,
         safeTopPx: Float,
         safeBottomPx: Float,
-    ): RuntimeShader? {
+    ): DriftFrame? {
         if (widthPx < 1 || heightPx < 1 || scale <= 0) return null
         val widthPt = widthPx / scale
         val heightPt = heightPx / scale
@@ -155,16 +184,80 @@ internal class CatchUpDriftRenderer {
         val centreX = widthPt * 0.5f
         val centreY = (stageTop + stageBottom) * 0.5f
 
-        val palette = if (isDark) DARK else LIGHT
-        shader.setFloatUniform("grid", PITCH_PT * scale, cols, rows, scale)
-        shader.setFloatUniform("origin", originXPt * scale, originYPt * scale, heightPx, if (isDark) 1f else 0f)
-        shader.setFloatUniform("look", time, level, swell, finishTime)
-        shader.setFloatUniform("centre", centreX, centreY, 82f, 42f)
+        return DriftFrame(
+            pitchPx = PITCH_PT * scale,
+            columns = cols.toInt(),
+            rows = rows.toInt(),
+            originXPx = originXPt * scale,
+            originYPx = originYPt * scale,
+            scale = scale,
+            centreXPt = centreX,
+            centreYPt = centreY,
+            time = time,
+            level = level,
+            swell = swell,
+            finishTime = finishTime,
+            palette = if (isDark) DARK else LIGHT,
+            isDark = isDark,
+        )
+    }
+
+    fun update(
+        widthPx: Float,
+        heightPx: Float,
+        scale: Float,
+        now: Double,
+        finishStart: Double?,
+        isFinished: Boolean,
+        isStill: Boolean,
+        isDark: Boolean,
+        safeTopPx: Float,
+        safeBottomPx: Float,
+    ): Pair<RuntimeShader?, DriftFrame?> {
+        val frame = frame(widthPx, heightPx, scale, now, finishStart, isFinished, isStill, isDark, safeTopPx, safeBottomPx) ?: return null to null
+        val shader = shader ?: return null to frame
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return null to frame
+        val palette = frame.palette
+        shader.setFloatUniform("grid", frame.pitchPx, frame.columns.toFloat(), frame.rows.toFloat(), frame.scale)
+        shader.setFloatUniform("origin", frame.originXPx, frame.originYPx, heightPx, if (frame.isDark) 1f else 0f)
+        shader.setFloatUniform("look", frame.time, frame.level, frame.swell, frame.finishTime)
+        shader.setFloatUniform("centre", frame.centreXPt, frame.centreYPt, 82f, 42f)
         shader.setFloatUniform("you", palette[0], palette[1], palette[2], 1f)
         shader.setFloatUniform("youCore", palette[3], palette[4], palette[5], 1f)
         shader.setFloatUniform("agent", palette[6], palette[7], palette[8], 1f)
         shader.setFloatUniform("agentCore", palette[9], palette[10], palette[11], 1f)
-        return shader
+        return shader to frame
+    }
+
+    private var noiseKey: Int = 0
+    private var noiseValues: FloatArray = FloatArray(0)
+    private var warpValues: FloatArray = FloatArray(0)
+
+    /** The drift noise and warp at time zero per cell, cached until the grid or centre moves. */
+    fun fallbackNoise(frame: DriftFrame): Pair<FloatArray, FloatArray> {
+        val key = listOf(
+            frame.columns, frame.rows, frame.originXPx, frame.originYPx,
+            frame.pitchPx, frame.scale, frame.centreXPt, frame.centreYPt,
+        ).hashCode()
+        if (key != noiseKey || noiseValues.size != frame.columns * frame.rows) {
+            noiseKey = key
+            noiseValues = FloatArray(frame.columns * frame.rows)
+            warpValues = FloatArray(frame.columns * frame.rows)
+            for (row in 0 until frame.rows) {
+                for (col in 0 until frame.columns) {
+                    val ptX = (frame.originXPx + (col + 0.5f) * frame.pitchPx) / frame.scale - frame.centreXPt
+                    val ptY = (frame.originYPx + (row + 0.5f) * frame.pitchPx) / frame.scale - frame.centreYPt
+                    val qx = ptX / 105f + 3.7f
+                    val qy = ptY / 105f + 1.9f
+                    val wx = driftFbm(qx, qy)
+                    val wy = driftFbm(qx + 5.2f, qy)
+                    val index = row * frame.columns + col
+                    warpValues[index] = wx
+                    noiseValues[index] = driftFbm(qx + 1.4f * wx, qy + 1.4f * wy)
+                }
+            }
+        }
+        return noiseValues to warpValues
     }
 
     companion object {
@@ -276,3 +369,72 @@ internal class CatchUpDriftRenderer {
         """.trimIndent()
     }
 }
+
+// The drift shader's math on the canvas, for API levels without RuntimeShader. The noise field
+// is static here (the shader's warp drifts slowly); breath, pulse and clearing still animate.
+private fun DrawScope.drawDriftFallback(renderer: CatchUpDriftRenderer, frame: CatchUpDriftRenderer.DriftFrame) {
+    val (noise, warp) = renderer.fallbackNoise(frame)
+    val palette = frame.palette
+    val breath = 0.5f + 0.5f * sin(6.2831853f * frame.time / 3.8f)
+    val clearStrength = if (frame.finishTime < 0f) 0f else (frame.finishTime / 0.3f).coerceIn(0f, 1f)
+    val a0 = if (frame.isDark) 0.022f else 0.032f
+    val top = if (frame.isDark) 0.36f else 0.40f
+    fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
+    fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+    for (row in 0 until frame.rows) {
+        for (col in 0 until frame.columns) {
+            val index = row * frame.columns + col
+            val cx = frame.originXPx + (col + 0.5f) * frame.pitchPx
+            val cy = frame.originYPx + (row + 0.5f) * frame.pitchPx
+            val ptX = cx / frame.scale - frame.centreXPt
+            val ptY = cy / frame.scale - frame.centreYPt
+            val dist = hypot(ptX, ptY)
+            val pulse = frame.swell * (0.55f + 0.45f * breath) * exp(-dist * dist / (2f * 195f * 195f))
+            val n = noise[index]
+            val intensity = 0.05f + 0.28f * n * n * (0.85f + 0.15f * breath) + 0.24f * pulse
+            val e = hypot(ptX / (82f + 32f), ptY / (42f + 24f))
+            val clearing = mix(1f, mix(0.55f, 1f, smoothstep(0.45f, 1.15f, e)), clearStrength)
+            val p = (intensity * frame.level * clearing).coerceIn(0f, 1f)
+            if (p < 0.015f) continue
+            val ratio = mix(warp[index], 0.68f, (pulse * 0.8f).coerceIn(0f, 0.55f)).coerceIn(0f, 1f)
+            val alpha = a0 + (top - a0) * p.coerceAtLeast(1e-5f).pow(if (frame.isDark) 1.05f else 0.95f)
+            val rad = (0.24f + 0.13f * p.coerceAtLeast(1e-5f).pow(0.65f)) * frame.pitchPx
+            val core = (p * p * 1.1f).coerceIn(0f, 0.9f) * 0.5f
+            fun channel(base: Int): Float {
+                val you = mix(palette[base], palette[base + 3], core)
+                val agent = mix(palette[base + 6], palette[base + 9], core)
+                return mix(agent, you, ratio).coerceIn(0f, 1f)
+            }
+            drawCircle(
+                color = Color(channel(0), channel(1), channel(2), alpha.coerceIn(0f, 1f)),
+                radius = rad,
+                center = Offset(cx, cy),
+            )
+        }
+    }
+}
+
+private fun driftHash(x: Float, y: Float): Float {
+    val s = sin(x * 127.1f + y * 311.7f) * 43758.5453f
+    return s - floor(s)
+}
+
+private fun driftNoise(x: Float, y: Float): Float {
+    val ix = floor(x)
+    val iy = floor(y)
+    val fx = x - ix
+    val fy = y - iy
+    val ux = fx * fx * (3f - 2f * fx)
+    val uy = fy * fy * (3f - 2f * fy)
+    val a = driftHash(ix, iy)
+    val b = driftHash(ix + 1f, iy)
+    val c = driftHash(ix, iy + 1f)
+    val d = driftHash(ix + 1f, iy + 1f)
+    return (a + (b - a) * ux) + ((c + (d - c) * ux) - (a + (b - a) * ux)) * uy
+}
+
+private fun driftFbm(x: Float, y: Float): Float =
+    0.62f * driftNoise(x, y) + 0.38f * driftNoise(x * 2.03f + 7.1f, y * 2.03f + 7.1f)

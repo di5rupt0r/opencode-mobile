@@ -329,6 +329,7 @@ fun ResonanceFieldView(scene: ResonanceFieldScene, input: ResonanceFieldInput, m
             .fillMaxSize()
             .clearAndSetSemantics { }
             .drawWithCache {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                 val ground = RuntimeShader(ResonanceGroundShaderSource)
                 val mark = RuntimeShader(ResonanceMarkShaderSource)
                 onDrawBehind {
@@ -344,6 +345,22 @@ fun ResonanceFieldView(scene: ResonanceFieldScene, input: ResonanceFieldInput, m
                         size.height,
                         density,
                     )
+                }
+                } else {
+                    onDrawBehind {
+                        val nanos = frameNanos.longValue
+                        renderer.isDark = currentDark
+                        renderer.draw(
+                            drawContext.canvas.nativeCanvas,
+                            null,
+                            null,
+                            currentScene,
+                            if (nanos == 0L) System.nanoTime() / 1e9 else nanos / 1e9,
+                            size.width,
+                            size.height,
+                            density,
+                        )
+                    }
                 }
             },
     )

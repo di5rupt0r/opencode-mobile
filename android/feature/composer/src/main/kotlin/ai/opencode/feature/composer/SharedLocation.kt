@@ -388,10 +388,18 @@ private object LiveLocation {
             return@callbackFlow
         }
         val listener = LocationListener { trySend(it) }
-        val request = LocationRequest.Builder(1_000L).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).build()
-        val executor: Executor = context.mainExecutor
-        for (provider in providers) {
-            runCatching { manager.requestLocationUpdates(provider, request, executor, listener) }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            val request = LocationRequest.Builder(1_000L).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).build()
+            val executor: Executor = context.mainExecutor
+            for (provider in providers) {
+                runCatching { manager.requestLocationUpdates(provider, request, executor, listener) }
+            }
+        } else {
+            val looper = android.os.Looper.getMainLooper()
+            for (provider in providers) {
+                @Suppress("DEPRECATION")
+                runCatching { manager.requestLocationUpdates(provider, 1_000L, 0f, listener, looper) }
+            }
         }
         awaitClose { manager.removeUpdates(listener) }
     }
@@ -421,6 +429,11 @@ private object LiveLocation {
 
     private suspend fun reverseGeocode(context: Context, fix: Location): Address? {
         if (!Geocoder.isPresent()) return null
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+            return withTimeoutOrNull(geocodeTimeout) {
+                @Suppress("DEPRECATION") Geocoder(context).getFromLocation(fix.latitude, fix.longitude, 1)?.firstOrNull()
+            }
+        }
         return withTimeoutOrNull(geocodeTimeout) {
             suspendCancellableCoroutine { continuation ->
                 runCatching {
