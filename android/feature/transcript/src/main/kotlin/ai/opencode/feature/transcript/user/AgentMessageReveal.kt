@@ -173,11 +173,15 @@ internal class AgentRevealGlow {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) shader?.let { ShaderBrush(it) } else null
 
     fun DrawScope.draw(light: Double, corners: UserSurfaceCorners, dark: Boolean) {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
-        val shader = shader ?: return
-        val brush = brush ?: return
         if (light <= 1e-4) return
         val (lift, glow) = AgentMessageReveal.colors(dark)
+        val shader = shader
+        val brush = brush
+        if (shader == null || brush == null) {
+            drawRect(color = lift, alpha = (AgentMessageReveal.fillLift * light).toFloat().coerceIn(0f, 1f))
+            return
+        }
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
         val full = TranscriptMetrics.bubbleCornerRadius.value
         val tight = UserMessageRun.tightRadius.value
         shader.setFloatUniform("size", size.width, size.height)

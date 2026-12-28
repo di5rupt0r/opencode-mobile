@@ -12,6 +12,7 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * A spring in duration and bounce (ω = 2π / duration, ζ = 1 − bounce), stepped at a fixed 480 Hz:
@@ -368,11 +369,10 @@ internal class ResonanceFieldRenderer {
      * the needles, mark and ground show one frame together, a frame behind the springs. Under
      * Reduce Motion, on the first frame and on a resize it's lit here instead.
      */
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun draw(
         canvas: Canvas,
-        ground: RuntimeShader,
-        mark: RuntimeShader,
+        ground: RuntimeShader?,
+        mark: RuntimeShader?,
         scene: ResonanceFieldScene,
         now: Double,
         width: Float,
@@ -417,24 +417,34 @@ internal class ResonanceFieldRenderer {
         worker = null
     }
 
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun drawFrame(canvas: Canvas, frame: ResonanceFieldFrame, ground: RuntimeShader, mark: RuntimeShader, width: Float, height: Float) {
+    private fun drawFrame(canvas: Canvas, frame: ResonanceFieldFrame, ground: RuntimeShader?, mark: RuntimeShader?, width: Float, height: Float) {
         val c = frame.cells
         val k = frame.density
         val dark = frame.dark
         val wc = ResonanceFieldCells.sat(c.wc)
         val we = ResonanceFieldCells.sat(c.we)
         if (frame.over < 1f) {
-            ground.setFloatUniform("k", k)
-            ground.setFloatUniform("mc", c.markX, c.markY)
-            ground.setFloatUniform("dark", dark)
-            ground.setFloatUniform("wc", wc)
-            ground.setFloatUniform("we", we)
-            ground.setFloatUniform("vis", frame.visible)
-            ground.setFloatUniform("ground", 1f - frame.over)
-            ground.setFloatUniform("paper", frame.paperR, frame.paperG, frame.paperB)
-            ground.setFloatUniform("ember", frame.emberR, frame.emberG, frame.emberB)
-            groundPaint.shader = ground
+            if (ground != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ground.setFloatUniform("k", k)
+                ground.setFloatUniform("mc", c.markX, c.markY)
+                ground.setFloatUniform("dark", dark)
+                ground.setFloatUniform("wc", wc)
+                ground.setFloatUniform("we", we)
+                ground.setFloatUniform("vis", frame.visible)
+                ground.setFloatUniform("ground", 1f - frame.over)
+                ground.setFloatUniform("paper", frame.paperR, frame.paperG, frame.paperB)
+                ground.setFloatUniform("ember", frame.emberR, frame.emberG, frame.emberB)
+                groundPaint.shader = ground
+            } else {
+                groundPaint.shader = null
+                fun mix(a: Float, b: Float) = a + (b - a) * frame.over
+                groundPaint.color = android.graphics.Color.argb(
+                    (frame.visible * (1f - frame.over) * 255f).roundToInt().coerceIn(0, 255),
+                    (mix(frame.paperR, frame.emberR) * 255f).roundToInt().coerceIn(0, 255),
+                    (mix(frame.paperG, frame.emberG) * 255f).roundToInt().coerceIn(0, 255),
+                    (mix(frame.paperB, frame.emberB) * 255f).roundToInt().coerceIn(0, 255),
+                )
+            }
             canvas.drawRect(0f, 0f, width, height, groundPaint)
         }
 
@@ -457,21 +467,31 @@ internal class ResonanceFieldRenderer {
 
         val markAlpha = frame.visible * (1f - frame.over)
         if (markAlpha > 0.002f) {
-            mark.setFloatUniform("k", k)
-            mark.setFloatUniform("mc", c.markX, c.markY)
-            mark.setFloatUniform("mu", MU.toFloat())
-            mark.setFloatUniform("dark", dark)
-            mark.setFloatUniform("wp", ResonanceFieldCells.sat(c.wp))
-            mark.setFloatUniform("wc", wc)
-            mark.setFloatUniform("we", we)
-            mark.setFloatUniform("vis", 1f)
-            mark.setFloatUniform("tc", c.sinceConnected)
-            mark.setFloatUniform("te", c.sinceError)
-            mark.setFloatUniform("phase", c.markPhase)
-            mark.setFloatUniform("breath", c.breathPhase)
-            mark.setFloatUniform("alpha", markAlpha)
-            mark.setFloatUniform("ember", frame.emberR, frame.emberG, frame.emberB)
-            markPaint.shader = mark
+            if (mark != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                mark.setFloatUniform("k", k)
+                mark.setFloatUniform("mc", c.markX, c.markY)
+                mark.setFloatUniform("mu", MU.toFloat())
+                mark.setFloatUniform("dark", dark)
+                mark.setFloatUniform("wp", ResonanceFieldCells.sat(c.wp))
+                mark.setFloatUniform("wc", wc)
+                mark.setFloatUniform("we", we)
+                mark.setFloatUniform("vis", 1f)
+                mark.setFloatUniform("tc", c.sinceConnected)
+                mark.setFloatUniform("te", c.sinceError)
+                mark.setFloatUniform("phase", c.markPhase)
+                mark.setFloatUniform("breath", c.breathPhase)
+                mark.setFloatUniform("alpha", markAlpha)
+                mark.setFloatUniform("ember", frame.emberR, frame.emberG, frame.emberB)
+                markPaint.shader = mark
+            } else {
+                markPaint.shader = null
+                markPaint.color = android.graphics.Color.argb(
+                    (markAlpha * 255f).roundToInt().coerceIn(0, 255),
+                    (frame.emberR * 255f).roundToInt().coerceIn(0, 255),
+                    (frame.emberG * 255f).roundToInt().coerceIn(0, 255),
+                    (frame.emberB * 255f).roundToInt().coerceIn(0, 255),
+                )
+            }
             val cx = c.markX * k
             val cy = c.markY * k
             val reachX = (2f * MU.toFloat() + MARK_GLOW) * k

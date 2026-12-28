@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.PictureInPictureModeChangedInfo
 import androidx.core.util.Consumer
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
@@ -85,9 +86,22 @@ internal class AgentFilePictureInPicture(private val activity: ComponentActivity
         }
     }
 
+    // Before API 31 there is no auto-enter flag: entering PiP as the activity pauses is
+    // what the system does with it on newer versions when the user goes home.
+    private val pauseObserver = LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_PAUSE &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
+            isSupported && !isActive && player.isPlaying &&
+            !activity.isFinishing && !activity.isChangingConfigurations
+        ) {
+            start()
+        }
+    }
+
     fun attach() {
         player.addListener(listener)
         activity.addOnPictureInPictureModeChangedListener(modeListener)
+        activity.lifecycle.addObserver(pauseObserver)
         activity.registerReceiver(receiver, IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
         update()
     }
@@ -95,6 +109,7 @@ internal class AgentFilePictureInPicture(private val activity: ComponentActivity
     fun detach() {
         player.removeListener(listener)
         activity.removeOnPictureInPictureModeChangedListener(modeListener)
+        activity.lifecycle.removeObserver(pauseObserver)
         runCatching { activity.unregisterReceiver(receiver) }
         // The activity's params outlive the page: nothing starts PiP once the video is gone.
         if (isSupported) {

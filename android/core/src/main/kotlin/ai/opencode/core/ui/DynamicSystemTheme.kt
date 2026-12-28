@@ -26,8 +26,13 @@ object DynamicSystemTheme {
         // Dynamic colour needs API 31; older systems keep the fixed System palette.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             val fixed = ThemePalette.system.variant(isDark)
+            val wallpaperPrimary = runCatching {
+                context.getSystemService(android.app.WallpaperManager::class.java)
+                    ?.getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM)?.primaryColor
+                    ?.let { Color(it.red(), it.green(), it.blue(), it.alpha()) }
+            }.getOrNull()
             return (if (isDark) darkColorScheme() else lightColorScheme()).copy(
-                primary = fixed.accent.color,
+                primary = wallpaperPrimary ?: fixed.accent.color,
                 onPrimary = fixed.canvas.color,
                 secondary = fixed.textWeak.color,
                 onSecondary = fixed.canvas.color,

@@ -347,7 +347,20 @@ fun ResonanceFieldView(scene: ResonanceFieldScene, input: ResonanceFieldInput, m
                     )
                 }
                 } else {
-                    onDrawBehind { }
+                    onDrawBehind {
+                        val nanos = frameNanos.longValue
+                        renderer.isDark = currentDark
+                        renderer.draw(
+                            drawContext.canvas.nativeCanvas,
+                            null,
+                            null,
+                            currentScene,
+                            if (nanos == 0L) System.nanoTime() / 1e9 else nanos / 1e9,
+                            size.width,
+                            size.height,
+                            density,
+                        )
+                    }
                 }
             },
     )
