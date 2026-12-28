@@ -78,8 +78,8 @@ fun ElevationPanel(
             promptError = unavailableText
             return
         }
-        val cipher = try {
-            client.prepareCipher(canonical)
+        val signer = try {
+            client.prepareSignature(canonical)
         } catch (_: Exception) {
             promptError = unavailableText
             return
@@ -90,12 +90,12 @@ fun ElevationPanel(
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .build()
         prompt.authenticate(
-            BiometricPrompt.CryptoObject(cipher),
+            BiometricPrompt.CryptoObject(signer),
             CancellationSignal(),
             activity.mainExecutor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    val signature = runCatching { client.finishSign(cipher) }.getOrNull()
+                    val signature = runCatching { client.finishSign(signer) }.getOrNull()
                     if (signature != null) deliver(signature) else promptError = unavailableText
                 }
 

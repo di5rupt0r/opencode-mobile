@@ -15,7 +15,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.MessageDigest
-import javax.crypto.Cipher
 
 /** A gate or key failure the panel can show verbatim. */
 class ElevationFailure(message: String) : Exception(message)
@@ -24,7 +23,7 @@ class ElevationFailure(message: String) : Exception(message)
  * This phone's elevation approval key and its calls to the PC gate.
  *
  * The private half lives in Android Keystore behind biometric authentication:
- * [prepareCipher] starts a signature the system cancels unless the user
+ * [prepareSignature] starts a signature the system cancels unless the user
  * authenticates, and only [finishSign] after that authentication yields bytes
  * the gate accepts. The test value has no key and reaches no network.
  */
@@ -36,9 +35,9 @@ class ElevationClient(
     /** Creates the key (replacing any existing one) and returns its public key PEM. */
     val createKey: () -> String = { throw ElevationFailure("no elevation key") },
     /** Starts a biometric-bound signature over [canonical]. */
-    val prepareCipher: (canonical: ByteArray) -> Cipher = { throw ElevationFailure("no elevation key") },
-    /** The DER signature, base64, once [prepareCipher]'s cipher authenticated. */
-    val finishSign: (cipher: Cipher) -> String = { throw ElevationFailure("no elevation key") },
+    val prepareSignature: (canonical: ByteArray) -> java.security.Signature = { throw ElevationFailure("no elevation key") },
+    /** The DER signature, base64, once [prepareSignature]'s signer authenticated. */
+    val finishSign: (signer: java.security.Signature) -> String = { throw ElevationFailure("no elevation key") },
     /** Approves [requestID] on the gate; returns the lease expiry (epoch seconds) if one was granted. */
     val approve: suspend (gateUrl: String, requestID: String, keyID: String, signatureB64: String, leaseMinutes: Int) -> Long? =
         { _, _, _, _, _ -> throw ElevationFailure("no elevation key") },
@@ -60,14 +59,14 @@ private object ElevationLive {
         keyID = { publicKey()?.let(::keyIDOf) },
         publicKeyPem = { publicKey()?.let(::pemOf) },
         createKey = { pemOf(createKeyPair().public) },
-        prepareCipher = { canonical ->
+        prepareSignature = { canonical ->
             val key = privateKey() ?: throw ElevationFailure("no elevation key")
-            Cipher.getInstance("SHA256withECDSA").apply {
-                init(Cipher.ENCRYPT_MODE, key)
+            java.security.Signature.getInstance("SHA256withECDSA").apply {
+                initSign(key)
                 update(canonical)
             }
         },
-        finishSign = { cipher -> Base64.encodeToString(cipher.doFinal(), Base64.NO_WRAP) },
+        finishSign = { signer -> Base64.encodeToString(signer.sign(), Base64.NO_WRAP) },
         approve = { gateUrl, requestID, keyID, signature, leaseMinutes ->
             val body = JSONObject()
                 .put("keyID", keyID)
