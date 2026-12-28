@@ -60,7 +60,9 @@ $userSid = (Get-LocalUser -Name $accountName).SID.Value
 $secpolInf = Join-Path $env:TEMP "oc-elevate-secpol-$PID.inf"
 $secpolDb = Join-Path $env:TEMP "oc-elevate-secpol-$PID.sdb"
 secedit.exe /export /cfg $secpolInf /areas USER_RIGHTS | Out-Null
-$lines = Get-Content $secpolInf
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $secpolInf)) { throw "secedit export failed" }
+# The INF is UTF-16LE with BOM (Unicode=yes); rewriting it as ASCII corrupts it.
+$lines = ([IO.File]::ReadAllText($secpolInf) -split "`r?`n")
 $updated = foreach ($line in $lines) {
     if ($line -match '^SeServiceLogonRight\s*=') {
         if ($line -match [regex]::Escape("*$userSid")) { $line }
@@ -70,9 +72,9 @@ $updated = foreach ($line in $lines) {
 if (-not ($updated -match '^SeServiceLogonRight\s*=')) {
     $updated = $updated + "SeServiceLogonRight = *$userSid"
 }
-$updated | Set-Content $secpolInf -Encoding ascii
-secedit.exe /configure /db $secpolDb /cfg $secpolInf /areas USER_RIGHTS /quiet | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "secedit failed to grant SeServiceLogonRight" }
+[IO.File]::WriteAllText($secpolInf, ($updated -join "`r`n"), [Text.Encoding]::Unicode)
+$secOut = secedit.exe /configure /db $secpolDb /cfg $secpolInf /areas USER_RIGHTS 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) { throw "secedit failed to grant SeServiceLogonRight: $secOut" }
 Remove-Item $secpolInf, $secpolDb -Force -ErrorAction SilentlyContinue
 
 $passwordPath = Join-Path $stateDir 'service-password.txt'
