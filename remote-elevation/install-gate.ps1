@@ -54,6 +54,27 @@ if ($existing) {
     $adminsName = (Get-LocalGroup -SID 'S-1-5-32-544').Name
     Add-LocalGroupMember -Group $adminsName -Member $accountName
 }
+# Log on as a service right for the service account (secedit user rights).
+# Without it SCM refuses to start the service ("logon failure").
+$userSid = (Get-LocalUser -Name $accountName).SID.Value
+$secpolInf = Join-Path $env:TEMP "oc-elevate-secpol-$PID.inf"
+$secpolDb = Join-Path $env:TEMP "oc-elevate-secpol-$PID.sdb"
+secedit.exe /export /cfg $secpolInf /areas USER_RIGHTS | Out-Null
+$lines = Get-Content $secpolInf
+$updated = foreach ($line in $lines) {
+    if ($line -match '^SeServiceLogonRight\s*=') {
+        if ($line -match [regex]::Escape("*$userSid")) { $line }
+        else { $line.TrimEnd() + ",*$userSid" }
+    } else { $line }
+}
+if (-not ($updated -match '^SeServiceLogonRight\s*=')) {
+    $updated = $updated + "SeServiceLogonRight = *$userSid"
+}
+$updated | Set-Content $secpolInf -Encoding ascii
+secedit.exe /configure /db $secpolDb /cfg $secpolInf /areas USER_RIGHTS /quiet | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "secedit failed to grant SeServiceLogonRight" }
+Remove-Item $secpolInf, $secpolDb -Force -ErrorAction SilentlyContinue
+
 $passwordPath = Join-Path $stateDir 'service-password.txt'
 $password | Set-Content -Path $passwordPath -Encoding ascii
 icacls $passwordPath /inheritance:r /grant:r "${systemSid}:F" "${adminsSid}:F" | Out-Null
