@@ -85,8 +85,19 @@ if ($LASTEXITCODE -ne 0) { throw "icacls failed granting the service account on 
 # Never run the binary from a user profile: copy it under the locked state dir.
 $binDir = Join-Path $stateDir 'bin'
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+icacls $binDir /grant:r "${systemSid}:(OI)(CI)F" "${adminsSid}:(OI)(CI)F" "*$userSid`:(OI)(CI)F" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "icacls failed on $binDir" }
 $installedExe = Join-Path $binDir 'gate.exe'
-Copy-Item -Force $gateExe $installedExe
+$copied = $false
+for ($i = 0; $i -lt 10 -and -not $copied; $i++) {
+    try {
+        [IO.File]::Copy($gateExe, $installedExe, $true)
+        $copied = $true
+    } catch {
+        Start-Sleep -Seconds 1
+    }
+}
+if (-not $copied) { throw "failed to copy $gateExe to $installedExe" }
 
 $passwordPath = Join-Path $stateDir 'service-password.txt'
 $password | Set-Content -Path $passwordPath -Encoding ascii
