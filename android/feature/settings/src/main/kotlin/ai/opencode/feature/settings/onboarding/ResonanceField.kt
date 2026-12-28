@@ -329,6 +329,7 @@ fun ResonanceFieldView(scene: ResonanceFieldScene, input: ResonanceFieldInput, m
             .fillMaxSize()
             .clearAndSetSemantics { }
             .drawWithCache {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                 val ground = RuntimeShader(ResonanceGroundShaderSource)
                 val mark = RuntimeShader(ResonanceMarkShaderSource)
                 onDrawBehind {
@@ -344,6 +345,9 @@ fun ResonanceFieldView(scene: ResonanceFieldScene, input: ResonanceFieldInput, m
                         size.height,
                         density,
                     )
+                }
+                } else {
+                    onDrawBehind { }
                 }
             },
     )

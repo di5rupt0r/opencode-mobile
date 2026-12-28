@@ -187,7 +187,12 @@ class DotScopeRenderer private constructor() {
     var isQuiet = false
         private set
 
-    private val shader = RuntimeShader(DotScopeShaders.dotScopeFragment)
+    private val shader: RuntimeShader? =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            RuntimeShader(DotScopeShaders.dotScopeFragment)
+        } else {
+            null
+        }
     private var grid: DotScopeGrid? = null
     private var field = FloatArray(0)
     private var bitmap: Bitmap? = null
@@ -233,6 +238,7 @@ class DotScopeRenderer private constructor() {
             is DotScopeMode.Preview -> (if (mode.active) previewLevels(nowSeconds) else 0f to 0f)
                 .let { VoiceAudioLevels.Snapshot(it.first, it.second) }
         }
+        val shader = shader ?: return false
         return frameMutex.withLock {
             if (generation != clockGeneration) return@withLock false
             val grid = prepareGrid(pixelWidth, pixelHeight, scale) ?: return@withLock false
@@ -250,11 +256,15 @@ class DotScopeRenderer private constructor() {
             // Cancellation of the owning LaunchedEffect prevents publication on return from
             // withContext. A handoff/reset also rejects an old surface's completed frame.
             if (generation != clockGeneration) return@withLock false
-            PerfTrace.section("dot_scope_publish") {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) PerfTrace.section("dot_scope_publish") {
                 pixels?.let { bitmap?.copyPixelsFromBuffer(it) }
                 if (bitmap !== publishedBitmap) {
                     val input = BitmapShader(checkNotNull(bitmap), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                        .apply { filterMode = BitmapShader.FILTER_MODE_NEAREST }
+                        .apply {
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                filterMode = BitmapShader.FILTER_MODE_NEAREST
+                            }
+                        }
                     shader.setInputBuffer("field", input)
                     publishedBitmap = bitmap
                 }
@@ -329,6 +339,8 @@ class DotScopeRenderer private constructor() {
     }
 
     private fun setUniforms(grid: DotScopeGrid, mode: DotScopeMode, isDark: Boolean, state: FrameState) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
+        val shader = shader ?: return
         val palette = DotScopePalette.pearlPalette(isDark)
         val isDictation: Boolean
         val window: FloatArray
@@ -368,7 +380,9 @@ class DotScopeRenderer private constructor() {
         fun prepare() {
             if (prepared) return
             prepared = true
-            Thread { runCatching { RuntimeShader(DotScopeShaders.dotScopeFragment) } }.start()
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                Thread { runCatching { RuntimeShader(DotScopeShaders.dotScopeFragment) } }.start()
+            }
         }
 
         @Volatile

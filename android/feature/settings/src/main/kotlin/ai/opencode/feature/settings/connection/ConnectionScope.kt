@@ -166,8 +166,14 @@ internal class ConnectionScopeRenderer {
     var highContrast = false
 
     private val raster = ConnectionTraceRaster()
-    private val shader = RuntimeShader(ConnectionScopeShaders.CONNECTION_SCOPE_FRAGMENT)
-    private val brush = ShaderBrush(shader)
+    private val shader: RuntimeShader? =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            RuntimeShader(ConnectionScopeShaders.CONNECTION_SCOPE_FRAGMENT)
+        } else {
+            null
+        }
+    private val brush: ShaderBrush? =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) shader?.let { ShaderBrush(it) } else null
     private var grid: DotScopeGrid? = null
     /** Two fields, alternated per frame, so the render thread never reads one being written. */
     private var fields: List<Pair<Bitmap, BitmapShader>> = emptyList()
@@ -194,7 +200,9 @@ internal class ConnectionScopeRenderer {
             fields = List(2) {
                 val bitmap = Bitmap.createBitmap(next.columns, next.rows, Bitmap.Config.ARGB_8888)
                 bitmap to BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
-                    filterMode = BitmapShader.FILTER_MODE_NEAREST
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                        filterMode = BitmapShader.FILTER_MODE_NEAREST
+                    }
                 }
             }
             frameIndex = 0
@@ -203,6 +211,9 @@ internal class ConnectionScopeRenderer {
     }
 
     fun draw(scope: DrawScope, monitor: ConnectionMonitor) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
+        val shader = shader ?: return
+        val brush = brush ?: return
         val grid = prepareGrid(scope) ?: return
         if (fields.isEmpty()) return
         val (bitmap, fieldShader) = fields[frameIndex]

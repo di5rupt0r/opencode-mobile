@@ -11,6 +11,8 @@ android {
 dependencies {
     api(project(":feature:media"))
     implementation(libs.coil.compose)
+    // BackHandler backs the reply selection where the platform back dispatcher needs API 33.
+    implementation(libs.androidx.activity.compose)
     implementation(libs.jlatexmath.android)
     // android.icu (time stamps), MimeTypeMap/Uri/ClipData (drag payloads) in JVM tests.
     testImplementation(libs.robolectric)

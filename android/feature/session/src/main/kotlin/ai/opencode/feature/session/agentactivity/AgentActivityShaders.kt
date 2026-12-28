@@ -14,7 +14,7 @@ import android.graphics.RuntimeShader
  * cells in the same row-major order and skips any farther than a pitch, which composites the same
  * cells in the same order.
  *
- * minSdk is 33, so `RuntimeShader` (API 33) is always available and no Canvas fallback is needed.
+ * `RuntimeShader` needs API 33; below it [orbShader] is null and the orb draws nothing.
  *
  * Uniforms:
  * - `header0`: originX, originY, pitch, scale
@@ -128,6 +128,8 @@ half4 main(float2 position) {
      * once; a recorded draw keeps the native shader it was recorded with, since every uniform
      * change makes a new native instance.
      */
-    val orbShader: RuntimeShader by lazy { RuntimeShader(ACTIVITY_ORB_FIELD) }
+    val orbShader: RuntimeShader? by lazy {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) RuntimeShader(ACTIVITY_ORB_FIELD) else null
+    }
     val orbPaint: Paint by lazy { Paint().apply { shader = orbShader } }
 }
