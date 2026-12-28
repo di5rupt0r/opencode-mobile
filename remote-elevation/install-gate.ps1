@@ -33,7 +33,7 @@ New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
 # group names are localized (Administradores on pt-BR) and fail to map.
 $systemSid = '*S-1-5-18'
 $adminsSid = '*S-1-5-32-544'
-icacls $stateDir /inheritance:r /grant:r "${systemSid}:F" "${adminsSid}:F" | Out-Null
+icacls $stateDir /inheritance:r /grant:r "${systemSid}:(OI)(CI)F" "${adminsSid}:(OI)(CI)F" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "icacls failed on $stateDir" }
 
 function New-RandomPassword {
