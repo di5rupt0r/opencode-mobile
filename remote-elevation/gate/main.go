@@ -638,8 +638,12 @@ func main() {
 			err = g.load()
 		}
 		if err == nil {
-			fmt.Printf("elevation gate listening on %s (state: %s)\n", *addr, *dir)
-			err = http.ListenAndServe(*addr, g.routes())
+			if runWindowsServiceIfService(g, *addr) {
+				err = nil
+			} else {
+				fmt.Printf("elevation gate listening on %s (state: %s)\n", *addr, *dir)
+				err = http.ListenAndServe(*addr, g.routes())
+			}
 		}
 	case args[0] == "enroll" && len(args) == 2:
 		err = enroll(*dir, args[1])

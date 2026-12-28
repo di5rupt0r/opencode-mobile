@@ -77,6 +77,17 @@ $secOut = secedit.exe /configure /db $secpolDb /cfg $secpolInf /areas USER_RIGHT
 if ($LASTEXITCODE -ne 0) { throw "secedit failed to grant SeServiceLogonRight: $secOut" }
 Remove-Item $secpolInf, $secpolDb -Force -ErrorAction SilentlyContinue
 
+# The service account gets explicit access; group membership alone may be
+# filtered out of a service logon token. The interactive user stay excluded.
+icacls $stateDir /grant:r "*$userSid`:(OI)(CI)F" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "icacls failed granting the service account on $stateDir" }
+
+# Never run the binary from a user profile: copy it under the locked state dir.
+$binDir = Join-Path $stateDir 'bin'
+New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+$installedExe = Join-Path $binDir 'gate.exe'
+Copy-Item -Force $gateExe $installedExe
+
 $passwordPath = Join-Path $stateDir 'service-password.txt'
 $password | Set-Content -Path $passwordPath -Encoding ascii
 icacls $passwordPath /inheritance:r /grant:r "${systemSid}:F" "${adminsSid}:F" | Out-Null
@@ -84,10 +95,20 @@ if ($LASTEXITCODE -ne 0) { throw "icacls failed on $passwordPath" }
 
 sc.exe query $serviceName 2>$null | Out-Null
 if ($LASTEXITCODE -eq 0) { sc.exe stop $serviceName | Out-Null; sc.exe delete $serviceName | Out-Null }
-$binPath = "`"$gateExe`" -dir `"$stateDir`" serve"
+$binPath = "`"$installedExe`" -dir `"$stateDir`" serve"
 sc.exe create $serviceName binPath= $binPath start= auto obj= ".\$accountName" password= $password | Out-Null
 sc.exe failure $serviceName reset= 86400 actions= restart/5000/restart/30000/restart/120000 | Out-Null
 sc.exe start $serviceName | Out-Null
+
+$healthy = $false
+for ($i = 0; $i -lt 15 -and -not $healthy; $i++) {
+    Start-Sleep -Seconds 1
+    try {
+        $health = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:48152/health -TimeoutSec 3
+        $healthy = $health.StatusCode -eq 200
+    } catch { }
+}
+if (-not $healthy) { throw "gate service did not become healthy; check the System event log for $serviceName" }
 
 Write-Host "Gate service $serviceName installed and started (state: $stateDir)."
 Write-Host 'Publish it to the phone over Tailscale HTTPS (loopback bind stays private):'
