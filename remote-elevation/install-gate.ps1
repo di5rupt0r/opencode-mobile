@@ -29,22 +29,35 @@ if (-not (Test-Path $gateExe)) {
 New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
 # Only SYSTEM and Administrators may touch gate state: the interactive user
 # (and therefore the agent running as them) can talk to the gate but cannot
-# read or rewrite enrolled keys, requests or the audit log.
-icacls $stateDir /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' | Out-Null
+# read or rewrite enrolled keys, requests or the audit log. SIDs, not names:
+# group names are localized (Administradores on pt-BR) and fail to map.
+$systemSid = '*S-1-5-18'
+$adminsSid = '*S-1-5-32-544'
+icacls $stateDir /inheritance:r /grant:r "${systemSid}:F" "${adminsSid}:F" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "icacls failed on $stateDir" }
+
+function New-RandomPassword {
+    $bytes = New-Object byte[] 32
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+    [Convert]::ToBase64String($bytes)
+}
 
 $existing = Get-LocalUser -Name $accountName -ErrorAction SilentlyContinue
 if ($existing) {
-    $password = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+    $password = New-RandomPassword
     Set-LocalUser -Name $accountName -Password (ConvertTo-SecureString $password -AsPlainText -Force) -PasswordNeverExpires $true
 } else {
-    $password = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+    $password = New-RandomPassword
     New-LocalUser -Name $accountName -Password (ConvertTo-SecureString $password -AsPlainText -Force) `
         -Description 'OpenCode elevation gate service account' -PasswordNeverExpires | Out-Null
-    Add-LocalGroupMember -Group 'Administrators' -Member $accountName
+    $adminsName = (Get-LocalGroup -SID 'S-1-5-32-544').Name
+    Add-LocalGroupMember -Group $adminsName -Member $accountName
 }
 $passwordPath = Join-Path $stateDir 'service-password.txt'
 $password | Set-Content -Path $passwordPath -Encoding ascii
-icacls $passwordPath /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' | Out-Null
+icacls $passwordPath /inheritance:r /grant:r "${systemSid}:F" "${adminsSid}:F" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "icacls failed on $passwordPath" }
 
 sc.exe query $serviceName 2>$null | Out-Null
 if ($LASTEXITCODE -eq 0) { sc.exe stop $serviceName | Out-Null; sc.exe delete $serviceName | Out-Null }
