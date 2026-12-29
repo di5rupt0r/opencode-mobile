@@ -85,7 +85,7 @@ class ExperimentalFeatureTests {
             ExperimentalGroup.entries.flatMap { it.features }.toSet(),
         )
         assertEquals(
-            listOf(ExperimentalFeature.hideModels, ExperimentalFeature.autoAcceptPermissions),
+            listOf(ExperimentalFeature.hideModels, ExperimentalFeature.autoAcceptPermissions, ExperimentalFeature.remoteElevation),
             ExperimentalGroup.composer.features,
         )
         assertEquals(

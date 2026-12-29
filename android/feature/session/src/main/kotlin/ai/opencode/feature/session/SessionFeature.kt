@@ -41,6 +41,7 @@ import ai.opencode.feature.transcript.list.NewMessagesMark
 import ai.opencode.feature.media.OpenURLClient
 import ai.opencode.feature.media.PageReaderClient
 import ai.opencode.feature.system.SceneWindowClient
+import ai.opencode.feature.system.elevation.ElevationClient
 import ai.opencode.feature.transcript.SessionLinkTarget
 import ai.opencode.feature.composer.SharedComposerDraft
 import ai.opencode.feature.composer.SharedDraftTarget
@@ -277,6 +278,15 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val sharedMessageID: String? = null,
         val sharedSessionID: String? = null,
         val requestDock: RequestDockFeature.State<DraftState> = RequestDockFeature.State(),
+        /** Remote Elevation (Experimental): the dock’s elevation panel replaces the permission choices. */
+        val remoteElevationExperiment: Shared<Boolean> = shared(ExperimentalFeature.remoteElevation.key),
+        /** This phone’s approval key exists and its public key PEM (for enrollment on the PC). */
+        val elevationKeyReady: Boolean = false,
+        val elevationPublicKeyPem: String? = null,
+        /** The admin lease this phone granted, persisted across relaunches. */
+        val elevationLease: Shared<ElevationLease?> = shared(elevationLeaseKey),
+        /** The elevation panel’s last failure line. */
+        val elevationError: String? = null,
         val familySessions: List<OpenCodeSession> = emptyList(),
         val familyReadAt: Instant? = null,
         /** The family read in flight, and whether another waits behind it. */
@@ -800,6 +810,19 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         /** A live permission/question/form event; the request list is stale. */
         data object RequestsChanged : Action
         data class RequestDock(val action: RequestDockFeature.Action) : Action
+        /** Remote Elevation: create this phone’s approval key. */
+        data object ElevationKeyCreateTapped : Action
+        data class ElevationKeyCreated(val publicKeyPem: String) : Action
+        /** The biometric signature over the docked elevation request, and the lease it chose. */
+        data class ElevationSigned(val permissionID: String, val signature: String, val leaseMinutes: Int) : Action
+        /** The gate granted a lease on [sessionID] until [leaseExpiresAtEpochSec]. */
+        data class ElevationApproved(val sessionID: String, val leaseExpiresAtEpochSec: Long, val gateURL: String) : Action
+        /** End the session's lease from the panel (no prompt: revoking only lowers privilege). */
+        data object ElevationLeaseEndTapped : Action
+        /** A lease end that didn't reach the gate: put the lease back. */
+        data class ElevationLeaseRestore(val lease: ElevationLease) : Action
+        data object ElevationLeaseEnded : Action
+        data class ElevationFailed(val message: String, val requestID: String? = null) : Action
         data object SessionInfoTapped : Action
         data object ReportProblemTapped : Action
         /** The header menu's Session Media: what the session shared, opening on Media. */
@@ -1053,6 +1076,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
             SessionFeature::reduceSideQuestions,
             SessionFeature::reduceAttachments,
             SessionFeature::reduceRequests,
+            SessionFeature::reduceElevation,
             SessionFeature::reduceHistory,
         )
     }
@@ -1084,6 +1108,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
     internal val experimentalFeatures by Dependency(ExperimentalFeatures)
     internal val sessionTimers by Dependency(SessionTimers)
     internal val liveSocketWarmer by Dependency(LiveSocketWarmerClient)
+    internal val elevationClient by Dependency(ElevationClient)
 
     // endregion
 

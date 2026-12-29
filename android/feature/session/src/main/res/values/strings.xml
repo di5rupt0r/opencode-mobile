@@ -128,6 +128,22 @@
     <string name="session_dictation_stop_description">Stop dictation</string>
     <!-- Composer -->
     <string name="session_requests_load_failed_title">Couldn’t Load Requests</string>
+    <!-- Remote elevation -->
+    <string name="session_elevation_title">Administrator Request</string>
+    <string name="session_elevation_setup_title">Set Up Phone Approval</string>
+    <string name="session_elevation_setup_body">Create a signing key on this phone, then enroll its public key on the PC with the elevation gate. After that, approvals unlock with your fingerprint.</string>
+    <string name="session_elevation_setup_button">Create Approval Key</string>
+    <string name="session_elevation_enroll_body">Enroll this key on the PC from an elevated terminal: gate.exe enroll &lt;file.pem&gt;</string>
+    <string name="session_elevation_lease_label">Keep admin open for this chat</string>
+    <string name="session_elevation_lease_none">Just this command</string>
+    <string name="session_elevation_lease_custom">Custom time</string>
+    <string name="session_elevation_lease_minutes_value">%1$d min</string>
+    <string name="session_elevation_approve">Approve with Fingerprint</string>
+    <string name="session_elevation_biometric_title">Approve Elevation</string>
+    <string name="session_elevation_biometric_subtitle">Confirm with your fingerprint to sign this request</string>
+    <string name="session_elevation_unavailable">Fingerprint approval isn’t available on this phone</string>
+    <string name="session_elevation_lease_on">Admin access is on for this chat until %1$s</string>
+    <string name="session_elevation_end_lease">End Admin Access</string>
     <plurals name="session_queued_count">
         <item quantity="one">%1$d queued</item>
         <item quantity="other">%1$d queued</item>
