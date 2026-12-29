@@ -2,6 +2,7 @@ package ai.opencode.feature.session
 
 import ai.opencode.core.R as CoreR
 import ai.opencode.core.dependencies.dependency
+import ai.opencode.core.sharing.shared
 import ai.opencode.core.ui.OpenCodeButtonRole
 import ai.opencode.core.ui.OpenCodePrimaryButton
 import ai.opencode.core.ui.OpenCodeSecondaryButton
@@ -20,6 +21,7 @@ import android.app.Activity
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.CancellationSignal
+import android.util.Base64
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,10 +40,13 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -127,6 +132,91 @@ fun ElevationPanel(
     val leaseActive = leaseSessionID == elevation.sessionID &&
         (leaseExpiresAtEpochSec ?: 0L) > System.currentTimeMillis() / 1000
 
+    val scope = rememberCoroutineScope()
+    var enrolledStatus by remember(permission.id) { mutableStateOf<Boolean?>(null) }
+    var pairing by remember(permission.id) { mutableStateOf<PairingUi?>(null) }
+    val gateChangedText = stringResource(R.string.session_elevation_pair_gate_changed)
+    LaunchedEffect(permission.id, hasExistingKey || keyReady) {
+        if ((hasExistingKey || keyReady) && enrolledStatus == null) {
+            val keyID = client.keyID()
+            if (keyID != null) {
+                runCatching { client.pairStatus(elevation.gateURL, keyID) }
+                    .onSuccess { enrolledStatus = it.enrolled }
+            }
+        }
+    }
+
+    fun startPairing() {
+        promptError = null
+        scope.launch {
+            try {
+                val spkiB64 = client.approvalSpkiB64() ?: throw IllegalStateException(unavailableText)
+                val approvalDer = Base64.decode(spkiB64, Base64.NO_WRAP)
+                val ephemeral = ElevationPairing.ephemeralKeyPair()
+                val phoneEph = ElevationPairing.x963(ephemeral.public)
+                val noncePhone = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+                val start = client.pairStart(
+                    elevation.gateURL,
+                    spkiB64,
+                    Base64.encodeToString(phoneEph, Base64.NO_WRAP),
+                    Base64.encodeToString(noncePhone, Base64.NO_WRAP),
+                    "android",
+                )
+                val pinned = shared(elevationGatePinKey).value
+                if (pinned != null && pinned != start.gateSpkiB64) {
+                    runCatching { client.pairCancel(elevation.gateURL) }
+                    promptError = gateChangedText
+                    return@launch
+                }
+                shared(elevationGatePinKey).set(start.gateSpkiB64)
+                val gateEph = Base64.decode(start.ephemeralPubB64, Base64.NO_WRAP)
+                val sharedSecret = ElevationPairing.sharedSecret(ephemeral.private, gateEph)
+                val sas = ElevationPairing.sas(
+                    spkiB64,
+                    Base64.encodeToString(phoneEph, Base64.NO_WRAP),
+                    start.ephemeralPubB64,
+                    Base64.encodeToString(noncePhone, Base64.NO_WRAP),
+                    start.nonceGateB64,
+                    "android",
+                    sharedSecret,
+                )
+                pairing = PairingUi(ephemeral.private, approvalDer, phoneEph, gateEph, noncePhone, start, sas)
+            } catch (error: Exception) {
+                promptError = error.message ?: unavailableText
+            }
+        }
+    }
+
+    fun confirmPairing() {
+        val current = pairing ?: return
+        promptError = null
+        val canonical = ElevationPairing.finishCanonical(
+            current.approvalDer,
+            current.phoneEphemeral,
+            Base64.decode(current.start.ephemeralPubB64, Base64.NO_WRAP),
+            Base64.encodeToString(current.noncePhone, Base64.NO_WRAP),
+            current.start.nonceGateB64,
+            current.sas,
+            current.start.expiresAtEpochSec,
+        )
+        authenticate(canonical) { signature ->
+            scope.launch {
+                try {
+                    client.pairFinish(elevation.gateURL, signature)
+                    enrolledStatus = true
+                    pairing = null
+                } catch (error: Exception) {
+                    promptError = error.message ?: unavailableText
+                }
+            }
+        }
+    }
+
+    fun cancelPairing() {
+        pairing = null
+        scope.launch { runCatching { client.pairCancel(elevation.gateURL) } }
+    }
+
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -181,7 +271,42 @@ fun ElevationPanel(
             }
         }
 
-        if (hasExistingKey || keyReady) {
+        if ((hasExistingKey || keyReady) && enrolledStatus == false && pairing == null) {
+            Text(stringResource(R.string.session_elevation_pair_body), style = OpenCodeTextStyles.subheadline, color = colors.secondaryText)
+            OpenCodePrimaryButton(
+                text = stringResource(R.string.session_elevation_pair_button),
+                enabled = !responding,
+                onClick = { startPairing() },
+            )
+        }
+        pairing?.let { current ->
+            Text(
+                current.sas,
+                style = OpenCodeTextStyles.headline,
+                color = colors.text,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                stringResource(R.string.session_elevation_pair_sas_hint),
+                style = OpenCodeTextStyles.footnote,
+                color = colors.secondaryText,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                OpenCodeSecondaryButton(
+                    text = stringResource(CoreR.string.common_cancel),
+                    enabled = !responding,
+                    onClick = { cancelPairing() },
+                )
+                OpenCodePrimaryButton(
+                    text = stringResource(R.string.session_elevation_pair_confirm),
+                    enabled = !responding,
+                    onClick = { confirmPairing() },
+                )
+            }
+        }
+
+        if ((hasExistingKey || keyReady) && enrolledStatus != false) {
             Text(
                 stringResource(R.string.session_elevation_lease_label),
                 style = OpenCodeTextStyles.footnote,
@@ -228,7 +353,7 @@ fun ElevationPanel(
             Spacer(Modifier.weight(1f))
             OpenCodePrimaryButton(
                 text = stringResource(R.string.session_elevation_approve),
-                enabled = (hasExistingKey || keyReady) && !responding,
+                enabled = (hasExistingKey || keyReady) && enrolledStatus != false && !responding,
                 modifier = Modifier.heightIn(min = 48.dp),
                 onClick = {
                     promptError = null
@@ -306,4 +431,19 @@ private fun StepButton(label: String, enabled: Boolean, onClick: () -> Unit) {
         onClick = onClick,
         modifier = Modifier.widthIn(min = 48.dp),
     )
+}
+
+private data class PairingUi(
+    val ephemeralPrivate: java.security.PrivateKey,
+    val approvalDer: ByteArray,
+    val phoneEphemeral: ByteArray,
+    val gateEphemeral: ByteArray,
+    val noncePhone: ByteArray,
+    val start: ai.opencode.feature.system.elevation.ElevationPairStart,
+    val sas: String,
+) {
+    override fun equals(other: Any?): Boolean =
+        other is PairingUi && sas == other.sas && start.nonceGateB64 == other.start.nonceGateB64
+
+    override fun hashCode(): Int = sas.hashCode() * 31 + start.nonceGateB64.hashCode()
 }

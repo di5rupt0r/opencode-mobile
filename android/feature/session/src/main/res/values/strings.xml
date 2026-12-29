@@ -144,6 +144,11 @@
     <string name="session_elevation_unavailable">Fingerprint approval isn’t available on this phone</string>
     <string name="session_elevation_lease_on">Admin access is on for this chat until %1$s</string>
     <string name="session_elevation_end_lease">End Admin Access</string>
+    <string name="session_elevation_pair_body">This phone’s approval key isn’t enrolled at the gate. Pairing compares a code shown here with one posted in your chat.</string>
+    <string name="session_elevation_pair_button">Pair This Phone</string>
+    <string name="session_elevation_pair_sas_hint">Compare these digits with the elevation pairing code in your chat, then confirm.</string>
+    <string name="session_elevation_pair_confirm">Confirm Pairing</string>
+    <string name="session_elevation_pair_gate_changed">This gate has a different key than the one paired before.</string>
     <plurals name="session_queued_count">
         <item quantity="one">%1$d queued</item>
         <item quantity="other">%1$d queued</item>

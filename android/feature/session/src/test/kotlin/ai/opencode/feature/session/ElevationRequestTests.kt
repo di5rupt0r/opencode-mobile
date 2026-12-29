@@ -52,6 +52,15 @@ class ElevationRequestTests {
     }
 
     @Test
+    fun sasMatchesTheGateVector() {
+        // Same fixed inputs as the gate test (pair_test.go): 414909.
+        assertEquals(
+            "414909",
+            ElevationPairing.sas("QUFBQUFB", "QkJCQkJC", "Q0NDQ0ND", "ERERERE=", "R0dHR0c=", "test-phone", "shared-secret".toByteArray(Charsets.UTF_8)),
+        )
+    }
+
+    @Test
     fun canonicalApproveBindsTheSnapshotAndLease() {
         val elevation = ElevationRequest.parse(permission(metadata = metadata()))!!
         val expected = listOf(

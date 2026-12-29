@@ -73,7 +73,20 @@ Gate HTTP (loopback `127.0.0.1:48152`, published to the phone with
 | `GET /lease?sessionID=` | plugin | lease check before prompting |
 | `POST /leased` | plugin | execute under an active lease |
 | `POST /revoke` | phone | ends the lease (unsigned: de-escalation only) |
-| *(none)* | — | enrollment is CLI-only, from an elevated terminal |
+| `POST /pair/start` | phone | handshake initiation (Policy A: unauthenticated, single pending, 5 min TTL) |
+| `POST /pair/finish` | phone | biometric signature over SAS-bound transcript; enrolls the key |
+| `GET /pair/pending` | plugin (loopback) | SAS for relay into the user's session chat |
+| `POST /pair/cancel` | phone | drops the pending pairing |
+| `GET /pair/status?keyID=` | phone | enrolled? + gate SPKI (pinning) |
+
+Pairing handshake: phone sends approval SPKI + ephemeral ECDH pub + nonce;
+gate answers nonce + ephemeral pub + its persistent identity SPKI. Both
+derive ECDH shared secret; SAS = first 6 digits of SHA-256 over the
+transcript (format pinned by matching Go/Kotlin test vectors). The plugin
+posts the gate SAS into the most recent session chat; the user compares it
+with the panel digits and confirms with a fingerprint. Enrollment completes
+only on that signed finish — initiation alone enrolls nothing. The elevated
+CLI `enroll <pem>` / `revoke-key <id>` remain as break-glass.
 
 ## Setup
 
@@ -90,11 +103,13 @@ Gate HTTP (loopback `127.0.0.1:48152`, published to the phone with
    default allow resolves instantly and nothing reaches the phone.
 3. **Phone:** enable **Remote Elevation** under Settings › Experimental. When
    an elevation request arrives, the panel offers **Set up phone approval**:
-   it creates the key and shows the public key PEM. Copy it to the PC and run
-   (elevated):
-   `gate.exe enroll <file.pem>`
-4. Afterwards, elevation requests show the exact command and reason; Approve
+   it creates the key, then **Pair This Phone** runs the handshake above —
+   compare the SAS in your chat with the panel digits and confirm with your
+   fingerprint. No PC terminal step (CLI enroll remains break-glass).
+   Afterwards, elevation requests show the exact command and reason; Approve
    asks for your fingerprint, then optionally keeps the chat leased.
+4. **After an app reinstall** the key is gone: the panel detects
+   "not enrolled" and offers Pair again — same handshake, no PC access needed.
 
 ## Dual-path approval (PC + phone)
 

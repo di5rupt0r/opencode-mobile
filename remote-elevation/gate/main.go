@@ -4,7 +4,8 @@
 // (published to the phone through `tailscale serve`). It executes a command
 // only after verifying a signature from an enrolled phone key over the exact
 // command snapshot stored here, so the agent that asks can never approve its
-// own request. Enrollment is a local CLI command, never an HTTP endpoint.
+// own request. Enrollment happens through the SAS-confirmed pairing
+// handshake (pair.go); the CLI enroll command remains as break-glass.
 package main
 
 import (
@@ -68,9 +69,11 @@ type leaseRecord struct {
 }
 
 type state struct {
-	Keys     map[string]keyRecord     `json:"keys"`
-	Requests map[string]requestRecord `json:"requests"`
-	Leases   map[string]leaseRecord   `json:"leases"`
+	Keys        map[string]keyRecord     `json:"keys"`
+	Requests    map[string]requestRecord `json:"requests"`
+	Leases      map[string]leaseRecord   `json:"leases"`
+	Identity    *identityRecord          `json:"identity,omitempty"`
+	PendingPair *pairPending             `json:"pendingPair,omitempty"`
 }
 
 type gate struct {
@@ -219,6 +222,7 @@ func (g *gate) expireLocked(now time.Time) {
 			delete(g.state.Leases, sessionID)
 		}
 	}
+	g.expirePairLocked(now)
 }
 
 func (g *gate) handleCreate(w http.ResponseWriter, r *http.Request) {
@@ -528,6 +532,11 @@ func (g *gate) routes() http.Handler {
 	mux.HandleFunc("/leased", g.handleLeased)
 	mux.HandleFunc("/lease", g.handleLease)
 	mux.HandleFunc("/revoke", g.handleRevoke)
+	mux.HandleFunc("/pair/start", g.handlePairStart)
+	mux.HandleFunc("/pair/finish", g.handlePairFinish)
+	mux.HandleFunc("/pair/pending", g.handlePairPending)
+	mux.HandleFunc("/pair/cancel", g.handlePairCancel)
+	mux.HandleFunc("/pair/status", g.handlePairStatus)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
@@ -633,10 +642,12 @@ func main() {
 		err = enroll(*dir, args[1])
 	case args[0] == "revoke-all":
 		err = revokeAll(*dir)
+	case args[0] == "revoke-key" && len(args) == 2:
+		err = revokeKey(*dir, args[1])
 	case args[0] == "status":
 		err = status(*dir)
 	default:
-		fmt.Fprintln(os.Stderr, "usage: gate [-dir DIR] [-addr ADDR] [serve|enroll <public-key.pem>|revoke-all|status]")
+		fmt.Fprintln(os.Stderr, "usage: gate [-dir DIR] [-addr ADDR] [serve|enroll <public-key.pem>|revoke-key <keyID>|revoke-all|status]")
 		os.Exit(2)
 	}
 	if err != nil {

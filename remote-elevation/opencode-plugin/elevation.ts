@@ -143,5 +143,40 @@ export default Plugin.define({
         },
       })
     })
+
+    // Pairing relay: when the phone starts a pairing handshake, post the
+    // gate's SAS digits into the user's most recent session chat so they can
+    // compare them against the panel on the phone. Best-effort background
+    // poll; the gate pending entry expires on its own.
+    const controller = new AbortController()
+    void (async () => {
+      let relayedFor = ""
+      while (!controller.signal.aborted) {
+        try {
+          const pending: any = await gate("/pair/pending").catch(() => null)
+          if (pending?.sas && pending.sas !== relayedFor) {
+            relayedFor = pending.sas
+            const page: any = await ctx.session.list({ limit: 20 }).catch(() => null)
+            const items: any[] = page?.items ?? page?.data ?? page?.sessions ?? []
+            const best = [...items].sort(
+              (a: any, b: any) => (b.time?.updated ?? 0) - (a.time?.updated ?? 0),
+            )[0]
+            if (best?.id) {
+              await ctx.session
+                .synthetic({
+                  sessionID: best.id,
+                  text: `Elevation pairing code: ${pending.sas}. Compare it with the digits in the elevation panel on your phone, then confirm there.`,
+                })
+                .catch(() => {})
+            }
+          }
+          if (!pending) relayedFor = ""
+        } catch {
+          // Gate unreachable: retry on the next tick.
+        }
+        await sleep(5_000)
+      }
+    })()
+    return () => controller.abort()
   },
 })
