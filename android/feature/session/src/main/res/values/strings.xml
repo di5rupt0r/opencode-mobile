@@ -136,10 +136,9 @@
     <string name="session_elevation_enroll_body">Enroll this key on the PC from an elevated terminal: gate.exe enroll &lt;file.pem&gt;</string>
     <string name="session_elevation_lease_none">Just this command</string>
     <string name="session_elevation_lease_five">Keep admin open for this chat for 5 minutes</string>
-    <string name="session_elevation_lease_ten">Keep admin open for this chat for 10 minutes</string>
     <string name="session_elevation_lease_fifteen">Keep admin open for this chat for 15 minutes</string>
     <string name="session_elevation_lease_custom">Keep admin open for this chat for a custom time</string>
-    <string name="session_elevation_lease_minutes_hint">Minutes (1–60)</string>
+    <string name="session_elevation_lease_minutes_value">%1$d min</string>
     <string name="session_elevation_approve">Approve with Fingerprint</string>
     <string name="session_elevation_biometric_title">Approve Elevation</string>
     <string name="session_elevation_biometric_subtitle">Confirm with your fingerprint to sign this request</string>
