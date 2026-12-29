@@ -173,6 +173,12 @@ fun ElevationPanel(
         }
 
         if (hasExistingKey || keyReady) {
+            Text(
+                stringResource(R.string.session_elevation_lease_label),
+                style = OpenCodeTextStyles.footnote,
+                color = colors.secondaryText,
+                modifier = Modifier.padding(top = 2.dp),
+            )
             RequestOptionRow(
                 title = stringResource(R.string.session_elevation_lease_none),
                 description = null,
@@ -242,10 +248,9 @@ fun ElevationPanel(
 
 @Composable
 private fun LeaseStepper(minutes: Int, enabled: Boolean, onMinutes: (Int) -> Unit) {
-    val colors = OpenCodeTheme.colors
     Row(
         Modifier.fillMaxWidth().padding(start = 34.dp, top = 2.dp, bottom = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StepButton("-5", enabled && minutes > 1) { onMinutes(minutes - 5) }
@@ -253,8 +258,10 @@ private fun LeaseStepper(minutes: Int, enabled: Boolean, onMinutes: (Int) -> Uni
         Text(
             stringResource(R.string.session_elevation_lease_minutes_value, minutes),
             style = OpenCodeTextStyles.headline,
-            color = colors.text,
-            modifier = Modifier.weight(1f),
+            color = OpenCodeTheme.colors.text,
+            maxLines = 1,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.widthIn(min = 64.dp, max = 84.dp),
         )
         StepButton("+1", enabled && minutes < ElevationRequest.MAX_LEASE_MINUTES) { onMinutes(minutes + 1) }
         StepButton("+5", enabled && minutes < ElevationRequest.MAX_LEASE_MINUTES) { onMinutes(minutes + 5) }
@@ -263,5 +270,10 @@ private fun LeaseStepper(minutes: Int, enabled: Boolean, onMinutes: (Int) -> Uni
 
 @Composable
 private fun StepButton(label: String, enabled: Boolean, onClick: () -> Unit) {
-    OpenCodeSecondaryButton(text = label, enabled = enabled, onClick = onClick)
+    OpenCodeSecondaryButton(
+        text = label,
+        enabled = enabled,
+        onClick = onClick,
+        modifier = Modifier.widthIn(min = 52.dp),
+    )
 }

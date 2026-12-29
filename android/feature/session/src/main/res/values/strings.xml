@@ -134,10 +134,11 @@
     <string name="session_elevation_setup_body">Create a signing key on this phone, then enroll its public key on the PC with the elevation gate. After that, approvals unlock with your fingerprint.</string>
     <string name="session_elevation_setup_button">Create Approval Key</string>
     <string name="session_elevation_enroll_body">Enroll this key on the PC from an elevated terminal: gate.exe enroll &lt;file.pem&gt;</string>
+    <string name="session_elevation_lease_label">Keep admin open for this chat</string>
     <string name="session_elevation_lease_none">Just this command</string>
-    <string name="session_elevation_lease_five">Keep admin open for this chat for 5 minutes</string>
-    <string name="session_elevation_lease_fifteen">Keep admin open for this chat for 15 minutes</string>
-    <string name="session_elevation_lease_custom">Keep admin open for this chat for a custom time</string>
+    <string name="session_elevation_lease_five">5 minutes</string>
+    <string name="session_elevation_lease_fifteen">15 minutes</string>
+    <string name="session_elevation_lease_custom">Custom time</string>
     <string name="session_elevation_lease_minutes_value">%1$d min</string>
     <string name="session_elevation_approve">Approve with Fingerprint</string>
     <string name="session_elevation_biometric_title">Approve Elevation</string>
