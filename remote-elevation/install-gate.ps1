@@ -82,6 +82,17 @@ Remove-Item $secpolInf, $secpolDb -Force -ErrorAction SilentlyContinue
 icacls $stateDir /grant:r "*$userSid`:(OI)(CI)F" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "icacls failed granting the service account on $stateDir" }
 
+# Stop and remove any previous registration first: the running exe is locked.
+sc.exe query $serviceName 2>$null | Out-Null
+if ($LASTEXITCODE -eq 0) {
+    sc.exe stop $serviceName | Out-Null
+    sc.exe delete $serviceName | Out-Null
+    for ($i = 0; $i -lt 20; $i++) {
+        if (-not (Get-Process gate -ErrorAction SilentlyContinue)) { break }
+        Start-Sleep -Seconds 1
+    }
+}
+
 # Never run the binary from a user profile: copy it under the locked state dir.
 $binDir = Join-Path $stateDir 'bin'
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
