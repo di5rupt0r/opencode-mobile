@@ -5,6 +5,8 @@ import ai.opencode.core.dependencies.dependency
 import ai.opencode.core.ui.OpenCodeButtonRole
 import ai.opencode.core.ui.OpenCodePrimaryButton
 import ai.opencode.core.ui.OpenCodeSecondaryButton
+import ai.opencode.core.ui.OpenCodeShape
+import ai.opencode.core.ui.OpenCodeSurfaces
 import ai.opencode.core.ui.OpenCodeTextStyles
 import ai.opencode.core.ui.OpenCodeTheme
 import ai.opencode.core.ui.appFormattingLocale
@@ -26,7 +28,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -235,12 +244,12 @@ fun ElevationPanel(
 @Composable
 private fun LeaseStepper(minutes: Int, enabled: Boolean, onMinutes: (Int) -> Unit) {
     Column(
-        Modifier.fillMaxWidth().padding(start = 34.dp, top = 2.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             StepButton("-", enabled && minutes > 1) { onMinutes(minutes - 1) }
@@ -256,18 +265,36 @@ private fun LeaseStepper(minutes: Int, enabled: Boolean, onMinutes: (Int) -> Uni
         }
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             for (preset in listOf(5, 15, 30, 45, 60)) {
-                val label = stringResource(R.string.session_elevation_lease_minutes_value, preset)
-                if (preset == minutes) {
-                    OpenCodePrimaryButton(text = label, enabled = enabled, onClick = {})
-                } else {
-                    OpenCodeSecondaryButton(text = label, enabled = enabled, onClick = { onMinutes(preset) })
-                }
+                LeaseChip(
+                    label = stringResource(R.string.session_elevation_lease_minutes_value, preset),
+                    selected = preset == minutes,
+                    enabled = enabled,
+                ) { onMinutes(preset) }
             }
         }
+    }
+}
+
+@Composable
+private fun LeaseChip(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val container = if (selected) scheme.primary else OpenCodeSurfaces.neutralFill
+    val content = if (selected) scheme.onPrimary else OpenCodeTheme.colors.text
+    androidx.compose.foundation.layout.Box(
+        Modifier
+            .width(54.dp)
+            .height(44.dp)
+            .clip(OpenCodeShape.control)
+            .background(container)
+            .border(OpenCodeSurfaces.border, OpenCodeShape.control)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = OpenCodeTextStyles.subheadline, color = content, maxLines = 1)
     }
 }
 
