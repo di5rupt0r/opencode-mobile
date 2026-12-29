@@ -108,18 +108,25 @@ internal fun SessionFeature.reduceElevation(state: State, action: Action): Reduc
         Action.ElevationLeaseEndTapped -> {
             if (!experimentalFeatures(ExperimentalFeature.remoteElevation)) return Reduced(state)
             val lease = state.elevationLease.value ?: return Reduced(state)
+            // Optimistic: the bar goes immediately; a failed revoke restores it.
+            state.elevationLease.set(null)
             val client = elevationClient
             val effect = Effect.run<Action> { send ->
                 try {
                     client.revoke(lease.gateURL, lease.sessionID)
-                    send(Action.ElevationLeaseEnded)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
+                    send(Action.ElevationLeaseRestore(lease))
                     send(Action.ElevationFailed(error.message ?: "Couldn’t end admin access"))
                 }
             }
             return Reduced(state.copy(elevationError = null), effect)
+        }
+
+        is Action.ElevationLeaseRestore -> {
+            state.elevationLease.set(action.lease)
+            Reduced<State, Action>(state)
         }
 
         Action.ElevationLeaseEnded -> {

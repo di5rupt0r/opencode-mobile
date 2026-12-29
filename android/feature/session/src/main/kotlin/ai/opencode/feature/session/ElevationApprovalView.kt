@@ -187,20 +187,6 @@ fun ElevationPanel(
                 enabled = !responding,
             ) { leaseChoice = 0 }
             RequestOptionRow(
-                title = stringResource(R.string.session_elevation_lease_five),
-                description = null,
-                selected = leaseChoice == 5,
-                multiple = false,
-                enabled = !responding,
-            ) { leaseChoice = 5 }
-            RequestOptionRow(
-                title = stringResource(R.string.session_elevation_lease_fifteen),
-                description = null,
-                selected = leaseChoice == ElevationRequest.MAX_LEASE_MINUTES,
-                multiple = false,
-                enabled = !responding,
-            ) { leaseChoice = ElevationRequest.MAX_LEASE_MINUTES }
-            RequestOptionRow(
                 title = stringResource(R.string.session_elevation_lease_custom),
                 description = null,
                 selected = leaseChoice < 0,
@@ -248,23 +234,40 @@ fun ElevationPanel(
 
 @Composable
 private fun LeaseStepper(minutes: Int, enabled: Boolean, onMinutes: (Int) -> Unit) {
-    Row(
+    Column(
         Modifier.fillMaxWidth().padding(start = 34.dp, top = 2.dp, bottom = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        StepButton("-5", enabled && minutes > 1) { onMinutes(minutes - 5) }
-        StepButton("-1", enabled && minutes > 1) { onMinutes(minutes - 1) }
-        Text(
-            stringResource(R.string.session_elevation_lease_minutes_value, minutes),
-            style = OpenCodeTextStyles.headline,
-            color = OpenCodeTheme.colors.text,
-            maxLines = 1,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.widthIn(min = 68.dp, max = 76.dp),
-        )
-        StepButton("+1", enabled && minutes < ElevationRequest.MAX_LEASE_MINUTES) { onMinutes(minutes + 1) }
-        StepButton("+5", enabled && minutes < ElevationRequest.MAX_LEASE_MINUTES) { onMinutes(minutes + 5) }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StepButton("-", enabled && minutes > 1) { onMinutes(minutes - 1) }
+            Text(
+                stringResource(R.string.session_elevation_lease_minutes_value, minutes),
+                style = OpenCodeTextStyles.headline,
+                color = OpenCodeTheme.colors.text,
+                maxLines = 1,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.widthIn(min = 68.dp, max = 76.dp),
+            )
+            StepButton("+", enabled && minutes < ElevationRequest.MAX_LEASE_MINUTES) { onMinutes(minutes + 1) }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (preset in listOf(5, 15, 30, 45, 60)) {
+                val label = stringResource(R.string.session_elevation_lease_minutes_value, preset)
+                if (preset == minutes) {
+                    OpenCodePrimaryButton(text = label, enabled = enabled, onClick = {})
+                } else {
+                    OpenCodeSecondaryButton(text = label, enabled = enabled, onClick = { onMinutes(preset) })
+                }
+            }
+        }
     }
 }
 

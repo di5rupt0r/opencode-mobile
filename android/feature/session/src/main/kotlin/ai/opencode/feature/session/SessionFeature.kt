@@ -819,6 +819,8 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data class ElevationApproved(val sessionID: String, val leaseExpiresAtEpochSec: Long, val gateURL: String) : Action
         /** End the session's lease from the panel (no prompt: revoking only lowers privilege). */
         data object ElevationLeaseEndTapped : Action
+        /** A lease end that didn't reach the gate: put the lease back. */
+        data class ElevationLeaseRestore(val lease: ElevationLease) : Action
         data object ElevationLeaseEnded : Action
         data class ElevationFailed(val message: String, val requestID: String? = null) : Action
         data object SessionInfoTapped : Action
