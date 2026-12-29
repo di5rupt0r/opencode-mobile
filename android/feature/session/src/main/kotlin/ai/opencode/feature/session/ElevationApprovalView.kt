@@ -1,5 +1,6 @@
 package ai.opencode.feature.session
 
+import ai.opencode.core.R as CoreR
 import ai.opencode.core.dependencies.dependency
 import ai.opencode.core.ui.OpenCodeButtonRole
 import ai.opencode.core.ui.OpenCodePrimaryButton
@@ -71,6 +72,7 @@ fun ElevationPanel(
     val biometricTitle = stringResource(R.string.session_elevation_biometric_title)
     val biometricSubtitle = stringResource(R.string.session_elevation_biometric_subtitle)
     val unavailableText = stringResource(R.string.session_elevation_unavailable)
+    val cancelText = stringResource(CoreR.string.common_cancel)
 
     fun authenticate(canonical: ByteArray, deliver: (String) -> Unit) {
         val activity = context as? Activity
@@ -88,6 +90,7 @@ fun ElevationPanel(
             .setTitle(biometricTitle)
             .setSubtitle(biometricSubtitle)
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            .setNegativeButton(cancelText, activity.mainExecutor) { _, _ -> }
             .build()
         prompt.authenticate(
             BiometricPrompt.CryptoObject(signer),
