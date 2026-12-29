@@ -89,6 +89,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
@@ -115,6 +116,7 @@ import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1943,11 +1945,13 @@ private fun SessionComposerEnv.ElevationLeaseBar() {
             val colors = OpenCodeTheme.colors
             val until = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, appFormattingLocale())
                 .format(java.util.Date(current.expiresAtEpochSec * 1000))
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Column(Modifier.fillMaxWidth().background(colors.canvas)) {
+                HorizontalDivider(color = colors.border)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                 ai.opencode.core.ui.OpenCodeIcon(
                     SFSymbol.Key,
                     contentDescription = null,
@@ -1964,6 +1968,7 @@ private fun SessionComposerEnv.ElevationLeaseBar() {
                     text = stringResource(R.string.session_elevation_end_lease),
                     onClick = { store.send(Action.ElevationLeaseEndTapped) },
                 )
+                }
             }
         }
     }
