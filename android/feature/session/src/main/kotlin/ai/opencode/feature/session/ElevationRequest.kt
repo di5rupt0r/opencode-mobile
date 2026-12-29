@@ -36,14 +36,9 @@ data class ElevationRequest(
         /** Lease lengths the panel offers, in minutes, longest last. */
         val LEASE_MINUTES = listOf(0, 5, 15)
 
-        const val MAX_LEASE_MINUTES = 15
+        const val MAX_LEASE_MINUTES = 60
 
         private const val APPROVE_CONTEXT = "opencode-elevation/v1"
-        private const val REVOKE_CONTEXT = "opencode-elevation-revoke/v1"
-
-        /** The revoke text for a lease on [sessionID] expiring at [leaseExpiresAtEpochSec]. */
-        fun canonicalRevoke(sessionID: String, leaseExpiresAtEpochSec: Long): ByteArray =
-            canonical(REVOKE_CONTEXT, sessionID, leaseExpiresAtEpochSec.toString())
 
         private fun canonical(vararg lines: String): ByteArray =
             lines.joinToString("\n").toByteArray(Charsets.UTF_8)

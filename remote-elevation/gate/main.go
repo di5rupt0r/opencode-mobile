@@ -35,12 +35,11 @@ import (
 const (
 	defaultAddr        = "127.0.0.1:48152"
 	defaultTTL         = 10 * time.Minute
-	maxLeaseMinutes    = 15
+	maxLeaseMinutes    = 60
 	maxPendingRequests = 20
 	maxOutputBytes     = 256 * 1024
 	execTimeout        = 15 * time.Minute
 	approveContext     = "opencode-elevation/v1"
-	revokeContext      = "opencode-elevation-revoke/v1"
 )
 
 type keyRecord struct {
@@ -91,10 +90,6 @@ func canonicalApprove(id, sessionID, command, directory string, leaseMinutes int
 		approveContext, id, sessionID, sha256Hex(command), sha256Hex(directory),
 		fmt.Sprint(leaseMinutes), fmt.Sprint(expiresAt),
 	}, "\n")
-}
-
-func canonicalRevoke(sessionID string, leaseExpiresAt int64) string {
-	return strings.Join([]string{revokeContext, sessionID, fmt.Sprint(leaseExpiresAt)}, "\n")
 }
 
 func keyIDOf(spkiDER []byte) string {
@@ -450,10 +445,10 @@ func (g *gate) handleLease(w http.ResponseWriter, r *http.Request) {
 
 type revokeBody struct {
 	SessionID string `json:"sessionID"`
-	KeyID     string `json:"keyID"`
-	Signature string `json:"signature"`
 }
 
+// Revoking only lowers privilege, so it needs no signature: ending a lease
+// must always be the cheap, frictionless direction.
 func (g *gate) handleRevoke(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "POST only")
@@ -466,24 +461,13 @@ func (g *gate) handleRevoke(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.expireLocked(g.now())
-	lease, active := g.state.Leases[body.SessionID]
-	if !active {
+	if _, active := g.state.Leases[body.SessionID]; !active {
 		writeError(w, http.StatusNotFound, "no active lease for this session")
-		return
-	}
-	key, enrolled := g.state.Keys[body.KeyID]
-	if !enrolled || lease.KeyID != body.KeyID {
-		writeError(w, http.StatusForbidden, "unknown approval key")
-		return
-	}
-	if err := verifySignature(key.PublicKeyPEM, canonicalRevoke(body.SessionID, lease.ExpiresAt), body.Signature); err != nil {
-		g.audit("revoke-rejected", "session="+body.SessionID, "reason="+err.Error())
-		writeError(w, http.StatusForbidden, "signature verification failed")
 		return
 	}
 	delete(g.state.Leases, body.SessionID)
 	_ = g.saveLocked()
-	g.audit("lease-revoked", "session="+body.SessionID, "key="+body.KeyID)
+	g.audit("lease-revoked", "session="+body.SessionID)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "revoked"})
 }
 

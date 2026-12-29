@@ -166,11 +166,7 @@ func TestLeaseGateAndRevoke(t *testing.T) {
 		t.Fatalf("leased without lease status %d, want 403", code)
 	}
 
-	g.mu.Lock()
-	expires := g.state.Leases["ses_1"].ExpiresAt
-	g.mu.Unlock()
-	revokeSig := sign(t, priv, canonicalRevoke("ses_1", expires))
-	code, _ = post(t, srv.URL+"/revoke", `{"sessionID":"ses_1","keyID":"`+keyID+`","signature":"`+revokeSig+`"}`)
+	code, _ = post(t, srv.URL+"/revoke", `{"sessionID":"ses_1"}`)
 	if code != http.StatusOK {
 		t.Fatalf("revoke status %d", code)
 	}

@@ -1887,9 +1887,7 @@ private fun SessionComposerEnv.RequestPanelContent(isShown: Boolean, cap: Float?
                 onSigned = { signature, leaseMinutes ->
                     store.send(Action.ElevationSigned(dockedPermission.id, signature, leaseMinutes))
                 },
-                onRevokeSigned = { signature ->
-                    store.send(Action.ElevationRevokeSigned(signature, elevation.gateURL))
-                },
+                onRevoke = { store.send(Action.ElevationLeaseEndTapped) },
                 onDeny = {
                     store.send(
                         Action.RequestDock(

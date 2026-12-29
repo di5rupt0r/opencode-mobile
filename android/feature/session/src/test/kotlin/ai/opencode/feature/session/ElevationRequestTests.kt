@@ -67,11 +67,4 @@ class ElevationRequestTests {
         assertTrue(!elevation.canonicalApprove(5).contentEquals(elevation.canonicalApprove(0)))
     }
 
-    @Test
-    fun canonicalRevokeNamesSessionAndExpiry() {
-        assertEquals(
-            "opencode-elevation-revoke/v1\nses_1\n1800000300",
-            ElevationRequest.canonicalRevoke("ses_1", 1_800_000_300L).decodeToString(),
-        )
-    }
 }

@@ -33,8 +33,9 @@ agent receives output / exit code and continues
   executes nothing: the gate still waits for the phone signature and the
   request expires after 10 minutes.
 - Optional leases: one fingerprint approval can keep admin open for a single
-  chat for 5 or 15 minutes (hard cap, no "always"). The phone can revoke it
-  with a signed revoke; it expires on its own.
+  chat for 5, 10, 15 minutes or a custom 1–60 (hard cap, no "always"). The
+  phone can end it instantly (revoking only lowers privilege, so no
+  signature); it also expires on its own.
 
 ## Pieces
 
@@ -54,11 +55,11 @@ opencode-elevation/v1
 <sessionID>
 <sha256hex(command)>
 <sha256hex(directory)>
-<leaseMinutes 0|5|10|15>
+<leaseMinutes 0..60, clamped>
 <expiresAt unix seconds>
 ```
 
-Revoke: `opencode-elevation-revoke/v1\n<sessionID>\n<leaseExpiresAt>`.
+Revoke is unsigned (`POST /revoke` with `{sessionID}`): it only lowers privilege.
 
 Gate HTTP (loopback `127.0.0.1:48152`, published to the phone with
 `tailscale serve --bg --https=443 http://127.0.0.1:48152`):
@@ -71,7 +72,7 @@ Gate HTTP (loopback `127.0.0.1:48152`, published to the phone with
 | `GET /requests/{id}` | plugin | status/output poll |
 | `GET /lease?sessionID=` | plugin | lease check before prompting |
 | `POST /leased` | plugin | execute under an active lease |
-| `POST /revoke` | phone | signature-gated lease revoke |
+| `POST /revoke` | phone | ends the lease (unsigned: de-escalation only) |
 | *(none)* | — | enrollment is CLI-only, from an elevated terminal |
 
 ## Setup
@@ -83,7 +84,10 @@ Gate HTTP (loopback `127.0.0.1:48152`, published to the phone with
 2. **Plugin:** copy `opencode-plugin/elevation.ts` to
    `~/.config/opencode/plugins/elevation/index.ts` (or reference the folder
    from `opencode.json`) with options
-   `{ "gateUrl": "http://127.0.0.1:48152", "publicGateUrl": "https://<machine>.<tailnet>.ts.net" }`.
+   `{ "gateUrl": "http://127.0.0.1:48152", "publicGateUrl": "https://<machine>.<tailnet>.ts.net" }`,
+   and force the prompt with the permission rule
+   `{ "action": "elevate", "resource": "*", "effect": "ask" }` — without it the
+   default allow resolves instantly and nothing reaches the phone.
 3. **Phone:** enable **Remote Elevation** under Settings › Experimental. When
    an elevation request arrives, the panel offers **Set up phone approval**:
    it creates the key and shows the public key PEM. Copy it to the PC and run

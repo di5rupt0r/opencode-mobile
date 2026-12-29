@@ -72,7 +72,7 @@ internal fun SessionFeature.reduceElevation(state: State, action: Action): Reduc
                         leaseMinutes,
                     )
                     if (leaseMinutes > 0 && leaseExpiresAt != null) {
-                        send(Action.ElevationApproved(elevation.sessionID, leaseExpiresAt))
+                        send(Action.ElevationApproved(elevation.sessionID, leaseExpiresAt, elevation.gateURL))
                     }
                 } catch (error: CancellationException) {
                     throw error
@@ -104,18 +104,19 @@ internal fun SessionFeature.reduceElevation(state: State, action: Action): Reduc
             state.copy(
                 elevationLeaseSessionID = action.sessionID,
                 elevationLeaseExpiresAtEpochSec = action.leaseExpiresAtEpochSec,
+                elevationLeaseGateURL = action.gateURL,
                 elevationError = null,
             ),
         )
 
-        is Action.ElevationRevokeSigned -> {
+        Action.ElevationLeaseEndTapped -> {
             if (!experimentalFeatures(ExperimentalFeature.remoteElevation)) return Reduced(state)
             val sessionID = state.elevationLeaseSessionID ?: return Reduced(state)
+            val gateURL = state.elevationLeaseGateURL ?: return Reduced(state)
             val client = elevationClient
             val effect = Effect.run<Action> { send ->
                 try {
-                    val keyID = client.keyID() ?: throw ElevationFailure("no approval key on this phone")
-                    client.revoke(action.gateURL, sessionID, keyID, action.signature)
+                    client.revoke(gateURL, sessionID)
                     send(Action.ElevationLeaseEnded)
                 } catch (error: CancellationException) {
                     throw error
@@ -127,7 +128,12 @@ internal fun SessionFeature.reduceElevation(state: State, action: Action): Reduc
         }
 
         Action.ElevationLeaseEnded -> Reduced<State, Action>(
-            state.copy(elevationLeaseSessionID = null, elevationLeaseExpiresAtEpochSec = null, elevationError = null),
+            state.copy(
+                elevationLeaseSessionID = null,
+                elevationLeaseExpiresAtEpochSec = null,
+                elevationLeaseGateURL = null,
+                elevationError = null,
+            ),
         )
 
         is Action.ElevationFailed -> {

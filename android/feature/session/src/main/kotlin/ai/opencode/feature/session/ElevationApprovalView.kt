@@ -27,7 +27,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,14 +68,21 @@ fun ElevationPanel(
     error: String?,
     onCreateKey: () -> Unit,
     onSigned: (signature: String, leaseMinutes: Int) -> Unit,
-    onRevokeSigned: (signature: String) -> Unit,
+    onRevoke: () -> Unit,
     onDeny: () -> Unit,
 ) {
     val colors = OpenCodeTheme.colors
     val client = dependency(ElevationClient)
     val hasExistingKey = remember { keyReady || client.hasKey() }
     val context = LocalContext.current
-    var leaseMinutes by remember(permission.id) { mutableIntStateOf(0) }
+    var leaseChoice by remember(permission.id) { mutableIntStateOf(0) }
+    var customLeaseMinutes by remember(permission.id) { mutableStateOf("") }
+    val leaseMinutes = if (leaseChoice < 0) {
+        customLeaseMinutes.toIntOrNull()?.coerceIn(1, ElevationRequest.MAX_LEASE_MINUTES)
+            ?: ElevationRequest.MAX_LEASE_MINUTES
+    } else {
+        leaseChoice
+    }
     var promptError by remember(permission.id) { mutableStateOf<String?>(null) }
     val biometricTitle = stringResource(R.string.session_elevation_biometric_title)
     val biometricSubtitle = stringResource(R.string.session_elevation_biometric_subtitle)
@@ -145,12 +160,7 @@ fun ElevationPanel(
                     text = stringResource(R.string.session_elevation_end_lease),
                     enabled = !responding,
                     role = OpenCodeButtonRole.Destructive,
-                    onClick = {
-                        promptError = null
-                        authenticate(ElevationRequest.canonicalRevoke(elevation.sessionID, leaseExpiresAtEpochSec ?: 0L)) { signature ->
-                            onRevokeSigned(signature)
-                        }
-                    },
+                    onClick = onRevoke,
                 )
             }
         }
@@ -175,24 +185,47 @@ fun ElevationPanel(
             RequestOptionRow(
                 title = stringResource(R.string.session_elevation_lease_none),
                 description = null,
-                selected = leaseMinutes == 0,
+                selected = leaseChoice == 0,
                 multiple = false,
                 enabled = !responding,
-            ) { leaseMinutes = 0 }
+            ) { leaseChoice = 0 }
             RequestOptionRow(
                 title = stringResource(R.string.session_elevation_lease_five),
                 description = null,
-                selected = leaseMinutes == 5,
+                selected = leaseChoice == 5,
                 multiple = false,
                 enabled = !responding,
-            ) { leaseMinutes = 5 }
+            ) { leaseChoice = 5 }
+            RequestOptionRow(
+                title = stringResource(R.string.session_elevation_lease_ten),
+                description = null,
+                selected = leaseChoice == 10,
+                multiple = false,
+                enabled = !responding,
+            ) { leaseChoice = 10 }
             RequestOptionRow(
                 title = stringResource(R.string.session_elevation_lease_fifteen),
                 description = null,
-                selected = leaseMinutes == ElevationRequest.MAX_LEASE_MINUTES,
+                selected = leaseChoice == ElevationRequest.MAX_LEASE_MINUTES,
                 multiple = false,
                 enabled = !responding,
-            ) { leaseMinutes = ElevationRequest.MAX_LEASE_MINUTES }
+            ) { leaseChoice = ElevationRequest.MAX_LEASE_MINUTES }
+            RequestOptionRow(
+                title = stringResource(R.string.session_elevation_lease_custom),
+                description = null,
+                selected = leaseChoice < 0,
+                multiple = false,
+                enabled = !responding,
+            ) { leaseChoice = -1 }
+            if (leaseChoice < 0) {
+                LeaseMinutesField(
+                    text = customLeaseMinutes,
+                    enabled = !responding,
+                    hint = stringResource(R.string.session_elevation_lease_minutes_hint),
+                ) { typed ->
+                    customLeaseMinutes = typed.filter { it.isDigit() }.take(2)
+                }
+            }
         }
 
         promptError?.let { RequestErrorLine(it) }
@@ -222,5 +255,34 @@ fun ElevationPanel(
                 },
             )
         }
+    }
+}
+
+@Composable
+private fun LeaseMinutesField(text: String, enabled: Boolean, hint: String, onChange: (String) -> Unit) {
+    val colors = OpenCodeTheme.colors
+    Column(Modifier.fillMaxWidth().padding(start = 34.dp)) {
+        HorizontalDivider(color = colors.border)
+        TextField(
+            value = text,
+            onValueChange = onChange,
+            enabled = enabled,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            placeholder = { Text(hint, style = OpenCodeTextStyles.body, color = colors.tertiaryText) },
+            textStyle = OpenCodeTextStyles.body.copy(color = colors.text),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                disabledContainerColor = Color.Transparent,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                disabledIndicatorColor = Color.Transparent,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .semantics { contentDescription = hint },
+        )
     }
 }

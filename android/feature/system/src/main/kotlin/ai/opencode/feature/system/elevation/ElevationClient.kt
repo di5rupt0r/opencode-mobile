@@ -41,8 +41,9 @@ class ElevationClient(
     /** Approves [requestID] on the gate; returns the lease expiry (epoch seconds) if one was granted. */
     val approve: suspend (gateUrl: String, requestID: String, keyID: String, signatureB64: String, leaseMinutes: Int) -> Long? =
         { _, _, _, _, _ -> throw ElevationFailure("no elevation key") },
-    val revoke: suspend (gateUrl: String, sessionID: String, keyID: String, signatureB64: String) -> Unit =
-        { _, _, _, _ -> throw ElevationFailure("no elevation key") },
+    /** Ends the session's lease. Revoking only lowers privilege, so it needs no signature. */
+    val revoke: suspend (gateUrl: String, sessionID: String) -> Unit =
+        { _, _ -> throw ElevationFailure("no elevation key") },
 ) {
     companion object Key : DependencyKey<ElevationClient> {
         override val liveValue: ElevationClient by lazy { ElevationLive.client }
@@ -79,11 +80,8 @@ private object ElevationLive {
                 null
             }
         },
-        revoke = { gateUrl, sessionID, keyID, signature ->
-            val body = JSONObject()
-                .put("sessionID", sessionID)
-                .put("keyID", keyID)
-                .put("signature", signature)
+        revoke = { gateUrl, sessionID ->
+            val body = JSONObject().put("sessionID", sessionID)
             post("$gateUrl/revoke", body)
         },
     )

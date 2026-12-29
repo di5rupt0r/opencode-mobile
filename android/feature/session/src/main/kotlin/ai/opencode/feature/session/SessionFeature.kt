@@ -286,6 +286,8 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         /** The admin lease this phone granted, for the session it was granted in. */
         val elevationLeaseSessionID: String? = null,
         val elevationLeaseExpiresAtEpochSec: Long? = null,
+        /** The gate that granted the lease, for ending it without a prompt. */
+        val elevationLeaseGateURL: String? = null,
         /** The elevation panel’s last failure line. */
         val elevationError: String? = null,
         val familySessions: List<OpenCodeSession> = emptyList(),
@@ -817,9 +819,9 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         /** The biometric signature over the docked elevation request, and the lease it chose. */
         data class ElevationSigned(val permissionID: String, val signature: String, val leaseMinutes: Int) : Action
         /** The gate granted a lease on [sessionID] until [leaseExpiresAtEpochSec]. */
-        data class ElevationApproved(val sessionID: String, val leaseExpiresAtEpochSec: Long) : Action
-        /** The biometric signature over the lease revoke; [gateURL] is the gate that granted it. */
-        data class ElevationRevokeSigned(val signature: String, val gateURL: String) : Action
+        data class ElevationApproved(val sessionID: String, val leaseExpiresAtEpochSec: Long, val gateURL: String) : Action
+        /** End the session's lease from the panel (no prompt: revoking only lowers privilege). */
+        data object ElevationLeaseEndTapped : Action
         data object ElevationLeaseEnded : Action
         data class ElevationFailed(val message: String, val requestID: String? = null) : Action
         data object SessionInfoTapped : Action
