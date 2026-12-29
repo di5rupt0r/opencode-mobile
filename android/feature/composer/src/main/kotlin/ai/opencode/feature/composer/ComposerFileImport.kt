@@ -12,7 +12,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -200,18 +199,7 @@ object ComposerUriStaging {
  * the screen launches these intents and routes the result [uris].
  */
 object ComposerPickers {
-    /**
-     * The system photo picker, up to [maxItems]. Videos upload as files, so they appear only
-     * when the server takes uploads ([includesVideos]). Needs no storage permission.
-     */
-    fun photosIntent(maxItems: Int = AttachmentPickerButton.MAX_PHOTO_SELECTION, includesVideos: Boolean): Intent {
-        val intent = Intent(MediaStore.ACTION_PICK_IMAGES)
-        if (maxItems > 1) intent.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, maxItems)
-        if (!includesVideos) intent.type = "image/*"
-        return intent
-    }
-
-    /** The picked URIs of an `ACTION_OPEN_DOCUMENT` / `ACTION_PICK_IMAGES` result, in order. */
+    /** The picked URIs of a document-picker result, in order. */
     fun uris(resultCode: Int, data: Intent?): List<Uri> {
         if (resultCode != Activity.RESULT_OK || data == null) return emptyList()
         val clip: ClipData? = data.clipData
