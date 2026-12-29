@@ -100,23 +100,18 @@ internal fun SessionFeature.reduceElevation(state: State, action: Action): Reduc
             return Reduced(next, effect)
         }
 
-        is Action.ElevationApproved -> Reduced<State, Action>(
-            state.copy(
-                elevationLeaseSessionID = action.sessionID,
-                elevationLeaseExpiresAtEpochSec = action.leaseExpiresAtEpochSec,
-                elevationLeaseGateURL = action.gateURL,
-                elevationError = null,
-            ),
-        )
+        is Action.ElevationApproved -> {
+            state.elevationLease.set(ElevationLease(action.sessionID, action.gateURL, action.leaseExpiresAtEpochSec))
+            Reduced<State, Action>(state.copy(elevationError = null))
+        }
 
         Action.ElevationLeaseEndTapped -> {
             if (!experimentalFeatures(ExperimentalFeature.remoteElevation)) return Reduced(state)
-            val sessionID = state.elevationLeaseSessionID ?: return Reduced(state)
-            val gateURL = state.elevationLeaseGateURL ?: return Reduced(state)
+            val lease = state.elevationLease.value ?: return Reduced(state)
             val client = elevationClient
             val effect = Effect.run<Action> { send ->
                 try {
-                    client.revoke(gateURL, sessionID)
+                    client.revoke(lease.gateURL, lease.sessionID)
                     send(Action.ElevationLeaseEnded)
                 } catch (error: CancellationException) {
                     throw error
@@ -127,14 +122,10 @@ internal fun SessionFeature.reduceElevation(state: State, action: Action): Reduc
             return Reduced(state.copy(elevationError = null), effect)
         }
 
-        Action.ElevationLeaseEnded -> Reduced<State, Action>(
-            state.copy(
-                elevationLeaseSessionID = null,
-                elevationLeaseExpiresAtEpochSec = null,
-                elevationLeaseGateURL = null,
-                elevationError = null,
-            ),
-        )
+        Action.ElevationLeaseEnded -> {
+            state.elevationLease.set(null)
+            Reduced<State, Action>(state.copy(elevationError = null))
+        }
 
         is Action.ElevationFailed -> {
             val dock = state.requestDock

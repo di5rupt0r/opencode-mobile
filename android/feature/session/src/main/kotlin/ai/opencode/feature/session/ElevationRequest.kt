@@ -1,8 +1,20 @@
 package ai.opencode.feature.session
 
+import ai.opencode.core.sharing.SharedKey
 import ai.opencode.server.model.OpenCodeJSONValue
 import ai.opencode.server.model.OpenCodePermissionRequest
+import kotlinx.serialization.Serializable
 import java.security.MessageDigest
+
+/** A granted admin lease, persisted so it can be ended after an app restart. */
+@Serializable
+data class ElevationLease(
+    val sessionID: String,
+    val gateURL: String,
+    val expiresAtEpochSec: Long,
+)
+
+val elevationLeaseKey: SharedKey<ElevationLease?> = SharedKey.appStorage("elevation-lease", null)
 
 /**
  * An `elevate` permission as the elevation panel presents it: the gate

@@ -15,6 +15,8 @@ import ai.opencode.core.ui.LocalDrawerKeyboardSignals
 import ai.opencode.core.ui.OpenCodeIcon
 import ai.opencode.core.ui.OpenCodeNotice
 import ai.opencode.core.ui.OpenCodeNoticePresence
+import ai.opencode.core.ui.OpenCodeSecondaryButton
+import ai.opencode.core.ui.appFormattingLocale
 import ai.opencode.core.ui.OpenCodeTextStyles
 import ai.opencode.core.ui.OpenCodeTheme
 import ai.opencode.core.ui.SFSymbol
@@ -127,6 +129,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1087,6 +1090,7 @@ private fun SessionComposerEnv.ComposerAreaContent(modifier: Modifier) {
         }
         SideEffect { host.pillsGiveWay = !pillsFit }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(pillGap.dp)) {
+            ElevationLeaseBar()
             // The pill row joining or leaving moves the composer's top, and the transcript riding
             // it, on the row's own curve.
             AnimatedVisibility(
@@ -1864,8 +1868,7 @@ private fun SessionComposerEnv.RequestPanelContent(isShown: Boolean, cap: Float?
         val remoteElevationOn by store.observe { it.remoteElevationExperiment.value }
         val elevationKeyReady by store.observe { it.elevationKeyReady }
         val elevationPublicKeyPem by store.observe { it.elevationPublicKeyPem }
-        val elevationLeaseSessionID by store.observe { it.elevationLeaseSessionID }
-        val elevationLeaseExpiresAt by store.observe { it.elevationLeaseExpiresAtEpochSec }
+        val elevationLease by store.observe { it.elevationLease.value }
         val elevationError by store.observe { it.elevationError }
         val dockedPermission = dock.permissionRequests.firstOrNull { it.id == dock.dockRequestID }
         val elevation = if (remoteElevationOn && dock.isAnswering) {
@@ -1879,8 +1882,8 @@ private fun SessionComposerEnv.RequestPanelContent(isShown: Boolean, cap: Float?
                 elevation = elevation,
                 keyReady = elevationKeyReady,
                 publicKeyPem = elevationPublicKeyPem,
-                leaseSessionID = elevationLeaseSessionID,
-                leaseExpiresAtEpochSec = elevationLeaseExpiresAt,
+                leaseSessionID = elevationLease?.sessionID,
+                leaseExpiresAtEpochSec = elevationLease?.expiresAtEpochSec,
                 responding = dockedPermission.id in dock.respondingRequestIDs,
                 error = elevationError,
                 onCreateKey = { store.send(Action.ElevationKeyCreateTapped) },
@@ -1907,6 +1910,61 @@ private fun SessionComposerEnv.RequestPanelContent(isShown: Boolean, cap: Float?
                 send = { store.send(Action.RequestDock(it)) },
                 gesture = view.requestPanelGesture,
             )
+        }
+    }
+}
+
+/** The active elevation lease for this session's family, with an always-reachable End. */
+@Composable
+private fun SessionComposerEnv.ElevationLeaseBar() {
+    val lease by store.observe { it.elevationLease.value }
+    val remoteOn by store.observe { it.remoteElevationExperiment.value }
+    val sessionID by store.observe { it.session?.id }
+    val familyRootID by store.observe { it.familyRootID }
+    val familyIDs by store.observe { it.familySessions.map { session -> session.id } }
+    var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(lease?.expiresAtEpochSec) {
+        val expires = lease?.expiresAtEpochSec ?: return@LaunchedEffect
+        while (System.currentTimeMillis() / 1000 < expires) {
+            kotlinx.coroutines.delay(1_000)
+            nowSec = System.currentTimeMillis() / 1000
+        }
+        nowSec = System.currentTimeMillis() / 1000
+    }
+    val current = lease
+    val active = remoteOn && current != null && current.expiresAtEpochSec > nowSec &&
+        (current.sessionID == sessionID || current.sessionID == familyRootID || current.sessionID in familyIDs)
+    AnimatedVisibility(
+        visible = active,
+        enter = expandVertically(composerColumnAnimation(opening = true, IntSize.VisibilityThreshold), Alignment.Bottom, clip = false),
+        exit = shrinkVertically(composerColumnAnimation(opening = false, IntSize.VisibilityThreshold), Alignment.Bottom, clip = false),
+    ) {
+        if (current != null) {
+            val colors = OpenCodeTheme.colors
+            val until = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, appFormattingLocale())
+                .format(java.util.Date(current.expiresAtEpochSec * 1000))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ai.opencode.core.ui.OpenCodeIcon(
+                    SFSymbol.Key,
+                    contentDescription = null,
+                    size = 16.dp,
+                    tint = colors.secondaryText,
+                )
+                Text(
+                    stringResource(R.string.session_elevation_lease_on, until),
+                    style = OpenCodeTextStyles.footnote,
+                    color = colors.secondaryText,
+                    modifier = Modifier.weight(1f),
+                )
+                OpenCodeSecondaryButton(
+                    text = stringResource(R.string.session_elevation_end_lease),
+                    onClick = { store.send(Action.ElevationLeaseEndTapped) },
+                )
+            }
         }
     }
 }

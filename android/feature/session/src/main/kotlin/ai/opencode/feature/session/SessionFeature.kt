@@ -283,11 +283,8 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         /** This phone’s approval key exists and its public key PEM (for enrollment on the PC). */
         val elevationKeyReady: Boolean = false,
         val elevationPublicKeyPem: String? = null,
-        /** The admin lease this phone granted, for the session it was granted in. */
-        val elevationLeaseSessionID: String? = null,
-        val elevationLeaseExpiresAtEpochSec: Long? = null,
-        /** The gate that granted the lease, for ending it without a prompt. */
-        val elevationLeaseGateURL: String? = null,
+        /** The admin lease this phone granted, persisted across relaunches. */
+        val elevationLease: Shared<ElevationLease?> = shared(elevationLeaseKey),
         /** The elevation panel’s last failure line. */
         val elevationError: String? = null,
         val familySessions: List<OpenCodeSession> = emptyList(),
