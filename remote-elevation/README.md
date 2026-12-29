@@ -96,6 +96,22 @@ Gate HTTP (loopback `127.0.0.1:48152`, published to the phone with
 4. Afterwards, elevation requests show the exact command and reason; Approve
    asks for your fingerprint, then optionally keeps the chat leased.
 
+## Dual-path approval (PC + phone)
+
+The agent asks on **both** paths at once, because the user may answer from
+either client: a background `sudo` (desktop UAC) launched first, and
+`elevation_run` (phone fingerprint) right after. First approval wins:
+
+- Phone first → gate executes; the desktop UAC can be declined/ignored
+  (Yes would run the command twice — prefer idempotent commands).
+- UAC first → deny/cancel the pending `elevate` permission immediately so
+  `elevation_run` returns instead of polling to expiry.
+- A desktop TUI "Allow" on `elevate` executes nothing without the phone
+  signature; it is never an effective approval on its own.
+- With an active lease, `elevation_run` alone suffices (prompt skipped).
+
+The global `AGENTS.md` "Admin rights" rule documents this protocol.
+
 ## Operating
 
 - `gate.exe status` — enrolled keys, active leases, pending requests.

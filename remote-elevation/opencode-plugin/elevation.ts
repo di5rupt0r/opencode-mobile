@@ -71,7 +71,7 @@ export default Plugin.define({
       editor.add({
         name: "run",
         description:
-          "Run a PowerShell command with administrator rights via the elevation gate. The user approves on their phone with a fingerprint; an active approval lease for this chat (up to 60 minutes) skips the prompt. Use only when the task truly needs admin rights, and say why in reason.",
+          "Run a PowerShell command with administrator rights via the elevation gate. The user approves on their phone with a fingerprint; an active approval lease for this chat (up to 60 minutes) skips the prompt. Per AGENTS.md, launch this concurrently with a background sudo attempt so the user can approve on PC or phone, whichever comes first. Use only when the task truly needs admin rights, and say why in reason.",
         input: {
           type: "object",
           properties: {
