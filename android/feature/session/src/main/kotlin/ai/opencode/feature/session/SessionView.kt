@@ -30,7 +30,6 @@ import ai.opencode.feature.composer.AttachmentMenuItem
 import ai.opencode.feature.composer.AttachmentPickerButton
 import ai.opencode.feature.composer.ComposerAutocompleteAction
 import ai.opencode.feature.composer.ComposerPhotoViewer
-import ai.opencode.feature.composer.ComposerPickers
 import ai.opencode.feature.composer.LocationClientError
 import ai.opencode.feature.composer.LocationPermissionPrompt
 import ai.opencode.feature.composer.PastedTextViewer
@@ -57,6 +56,7 @@ import ai.opencode.feature.voice.floatingCallComposerColumn
 import ai.opencode.feature.voice.holdsClientToolCard
 import ai.opencode.server.model.OpenCodeSession
 import ai.opencode.server.model.OpenCodeShell
+import ai.opencode.core.log.AppLog
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalView
 import ai.opencode.feature.composer.EscapeHandler
@@ -67,6 +67,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import android.os.SystemClock
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -645,8 +646,10 @@ private fun SessionAttachmentMenu(
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) importer.importPickedFiles(uris, onFocus = host::focusComposer)
     }
-    val photos = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        importer.importPickedMedia(ComposerPickers.uris(result.resultCode, result.data), onAdded = host::focusComposer)
+    val photos = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(AttachmentPickerButton.MAX_PHOTO_SELECTION),
+    ) { uris ->
+        importer.importPickedMedia(uris, onAdded = host::focusComposer)
     }
 
     // Another session in place: the menu closes at once.
@@ -720,12 +723,13 @@ private fun SessionAttachmentMenu(
         when (item) {
             AttachmentMenuItem.Photos -> {
                 menu.closeAttachmentMenu()
-                photos.launch(
-                    ComposerPickers.photosIntent(
-                        maxItems = AttachmentPickerButton.MAX_PHOTO_SELECTION,
-                        includesVideos = store.state.supportsFileUploads,
-                    ),
-                )
+                val mediaType = if (store.state.supportsFileUploads) {
+                    ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                } else {
+                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                }
+                runCatching { photos.launch(PickVisualMediaRequest(mediaType)) }
+                    .onFailure { AppLog.app.error { "Photo picker launch failed: ${it.javaClass.simpleName}" } }
             }
             AttachmentMenuItem.Files -> {
                 menu.closeAttachmentMenu()
